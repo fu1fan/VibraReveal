@@ -57,6 +57,55 @@ static void recordingTests(const std::string &dir) {
     REQUIRE(r.status().state == RecordingStatus::Saved);
     REQUIRE(validate(dir + "/normal.vri") == 2);
     REQUIRE(!std::filesystem::exists(dir + "/normal.vri.partial"));
+    const auto partial=dir+"/crash.vri.partial", recovered=dir+"/recovered.vri";
+    std::filesystem::copy_file(dir+"/normal.vri",partial);
+    std::filesystem::resize_file(partial,std::filesystem::file_size(partial)-85);
+    REQUIRE(recoverRecording(partial,recovered)==1);
+    REQUIRE(validate(recovered)==1);
+    REQUIRE(std::filesystem::exists(partial));
+    bool cancelled=false;
+    try { recoverRecording(partial,dir+"/cancelled.vri",[]{return true;}); }
+    catch (const std::runtime_error&) {cancelled=true;}
+    REQUIRE(cancelled && !std::filesystem::exists(dir+"/cancelled.vri.partial"));
+    bool preserved=false;
+    try { recoverRecording(partial,recovered); } catch (const std::exception&) { preserved=true; }
+    REQUIRE(preserved && validate(recovered)==1);
+    std::deque<std::shared_ptr<const Frame>> prefix{frame(0),frame(1)};
+    unsigned memoryCalls=0;
+    o.memory=[&] { ++memoryCalls; return 8ULL<<30; };
+    o.triggerCause="manual";
+    r.start(dir+"/prefix.vri",format(),o,prefix);
+    REQUIRE(memoryCalls==1);
+    REQUIRE(r.submit(frame(2)));
+    r.stop(); r.wait(); REQUIRE(validate(dir+"/prefix.vri")==3);
+    REQUIRE(r.status().triggerCause=="manual" && r.status().triggerSequence==2);
+    const uint64_t onlyPrefix=160+2*(80+format().frameBytes());
+    o.disk=[&](const std::string&) { return onlyPrefix; };
+    bool lacksTriggerSpace=false;
+    try { r.start(dir+"/prefix-only-capacity.vri",format(),o,prefix); }
+    catch (const std::runtime_error &) { lacksTriggerSpace=true; }
+    REQUIRE(lacksTriggerSpace && !std::filesystem::exists(dir+"/prefix-only-capacity.vri.partial"));
+    o=options();
+    bool badPrefix=false;
+    try { r.start(dir+"/bad-prefix.vri",format(),o,{frame(0),frame(2)}); }
+    catch (const std::exception&) { badPrefix=true; }
+    REQUIRE(badPrefix && !std::filesystem::exists(dir+"/bad-prefix.vri.partial"));
+    o=options();
+    unsigned diskCalls=0;
+    o.disk=[&](const std::string&) { return ++diskCalls>2 ? 130ULL : 1024ULL*1024; };
+    o.triggerCause="band-amplitude";
+    std::atomic<bool> allowWrite{false};
+    o.beforeWrite=[&] { while (!allowWrite.load()) std::this_thread::yield(); };
+    r.start(dir+"/low-space.vri",format(),o,prefix);
+    const bool admittedTrigger=r.submit(frame(2));
+    allowWrite=true;
+    REQUIRE(admittedTrigger);
+    r.stop(); r.wait();
+    REQUIRE(r.status().triggerCause=="band-amplitude" && !r.status().triggerSequence);
+    REQUIRE(validate(dir+"/low-space.vri")==1);
+    REQUIRE(r.status().frames==1 && r.status().processed==2048 && r.status().remainingSeconds==0);
+    REQUIRE(r.status().reason.find("磁盘")!=std::string::npos);
+    o=options();
     bool duplicate = false;
     try {
         r.start(dir + "/normal.vri", format(), o);
@@ -235,6 +284,82 @@ static void spectrumTests() {
     signal.setReference(reference, edges, 32, 32);
     REQUIRE(signal.valid());
     REQUIRE(std::abs(signal.measure(shifted) - .25) < .02);
+    // A scene-wide gain and offset must not produce an apparent edge shift.
+    auto relight=[](Frame f) {
+        for (size_t i=0; i<f.data.size(); i+=2) {
+            const uint16_t value=uint16_t((f.data[i]+256u*f.data[i+1])*.7+3500);
+            f.data[i]=uint8_t(value); f.data[i+1]=uint8_t(value>>8);
+        }
+        return f;
+    };
+    REQUIRE(signal.evaluate(relight(reference)).valid);
+    REQUIRE(std::abs(signal.measure(relight(reference))) < .002);
+    REQUIRE(std::abs(signal.measure(relight(shifted))-.25) < .02);
+    REQUIRE(signal.evaluate(reference).inlierFraction==1.);
+    auto obstructed=reference;
+    for (unsigned y=25; y<40; ++y)
+        for (unsigned x=15; x<36; ++x) {
+            obstructed.data[y*obstructed.stride+x*2]=0;
+            obstructed.data[y*obstructed.stride+x*2+1]=0;
+        }
+    const auto occlusion=signal.evaluate(obstructed);
+    REQUIRE(!occlusion.valid && occlusion.inlierFraction<.9);
+    auto covered=reference;
+    std::fill(covered.data.begin(),covered.data.end(),0);
+    REQUIRE(!signal.evaluate(covered).valid);
+
+    // Independent, opposite-polarity edges seen by the same camera.
+    auto both=[&](double targetShift,double common) {
+        auto top=make(common+targetShift), bottom=make(common);
+        Frame result=top;
+        result.height=128;
+        result.data.resize(2*top.data.size());
+        for (size_t i=0;i<bottom.data.size();++i)
+            result.data[top.data.size()+i]=uint8_t(~bottom.data[i]);
+        return result;
+    };
+    auto pairFrame=both(0,0);
+    edges.resize(64*128);
+    for (unsigned x=5;x<59;++x) edges[96*64+x]=255;
+    EdgeMeasurement pair;
+    pair.setReference(pairFrame,edges,32,32);
+    bool overlap=false;
+    try { pair.setBackground(pairFrame,edges,32,32); } catch (...) { overlap=true; }
+    REQUIRE(overlap);
+    pair.setBackground(pairFrame,edges,32,96);
+    auto common=pair.evaluate(both(0,.25));
+    REQUIRE(common.valid && std::abs(common.displacement)<.002);
+    auto differential=pair.evaluate(both(.25,.25));
+    REQUIRE(differential.valid && std::abs(differential.displacement-.25)<.025);
+    pair.clearBackground();
+    REQUIRE(std::abs(pair.measure(both(0,.25))-.25)<.02);
+
+    Spectrum source(120);
+    auto tone=[&](double frequency) {
+        source.reset(120);
+        for (unsigned i=0;i<256;++i)
+            source.append(.25*std::sin(2*3.141592653589793*frequency*i/120),
+                          uint64_t(std::llround(1e9*i/120.)));
+    };
+    tone(0);
+    REQUIRE(source.result(5,14).ready && !source.result(5,14).peakValid);
+    tone(50);
+    REQUIRE(!source.result(5,14).peakValid);
+    REQUIRE(std::abs(source.result(45,55).peak-50)<.25);
+    tone(10);
+    const auto inBand=source.result(5,14);
+    REQUIRE(inBand.peakValid && std::abs(inBand.peak-10)<.25 && inBand.peakAmplitude>.2);
+    // The intervals vary smoothly within 4%, but their phase error would
+    // accumulate to three full sample periods if only endpoint FPS were used.
+    Spectrum jittered(128,512);
+    for (unsigned i=0;i<512;++i) {
+        const double phase=2*3.141592653589793*i/511;
+        const double t=(i+3*std::sin(phase))/128.;
+        jittered.append(.4*std::sin(2*3.141592653589793*14*t),uint64_t(std::llround(t*1e9)));
+    }
+    const auto uniform=jittered.result(10,18);
+    REQUIRE(uniform.peakValid && std::abs(uniform.peak-14)<.01);
+    REQUIRE(std::abs(uniform.peakAmplitude-.4)<.025);
 }
 static void receiveAll(int fd, void *p, size_t size) {
     auto bytes = static_cast<char *>(p);

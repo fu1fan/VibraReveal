@@ -1,6 +1,9 @@
 <RCC>
   <qresource prefix="/qml">
     <file>Main.qml</file>
+    <file>ResultPanel.qml</file>
+    <file>EventDialog.qml</file>
+    <file>RecoveryDialog.qml</file>
     <file>TouchButton.qml</file>
     <file>Panel.qml</file>
     <file>Icon.qml</file>

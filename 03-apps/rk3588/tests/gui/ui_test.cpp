@@ -3,10 +3,12 @@
 #include "focus_peaking.hpp"
 #include "vulkan_motion.hpp"
 #include "backend_io.hpp"
+#include "crc32.hpp"
 #include "motion_budget.hpp"
 #include "sensor_controls.hpp"
 #include <cstring>
 #include <QDir>
+#include <QJsonDocument>
 #include <QFile>
 #include <QFileInfo>
 #include <QPainter>
@@ -18,11 +20,225 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTemporaryDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest>
 using namespace vr::touch;
 class UiTest : public QObject {
     Q_OBJECT
   private slots:
+    void inspectAndSelectContinuousRange() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("timing.vri");
+        const Format fmt{32,32,32,8,32,1,true};
+        const QByteArray pixels(1024,'q');
+        const auto crc=frameCRC(reinterpret_cast<const uint8_t*>(pixels.constData()),pixels.size());
+        {
+            vr::AtomicFile file(path.toStdString());
+            auto h=recordHeader(fmt,1);
+            file.write(h.data(),h.size());
+            for(uint64_t i=0;i<12;++i) {
+                const uint64_t seq=i+(i>=3);
+                h=recordHeader(fmt,2,seq,seq*31250000ULL+(i==1?2000000:0),crc);
+                file.write(h.data(),h.size()); file.write(pixels.data(),pixels.size());
+            }
+            h=recordHeader(fmt,3,12,12*1024);
+            file.write(h.data(),h.size()); file.publish();
+        }
+        vr::ArchiveReader reader(path.toStdString());
+        const auto info=reader.inspectTiming(0,12);
+        QCOMPARE(info.firstAnomalyIndex,uint64_t(1));
+        QCOMPARE(info.firstBreakIndex,uint64_t(3));
+        QCOMPARE(info.beforeBreak.count,uint64_t(3));
+        QCOMPARE(info.afterBreak.count,uint64_t(9));
+        QCOMPARE(info.validIntervals,uint64_t(10));
+        Frame f;
+        while(reader.readSelected(f,3,9)) {}
+        QCOMPARE(reader.firstSkippedBreakIndex(),uint64_t(3));
+        vr::ArchiveReader crossing(path.toStdString());
+        QVERIFY_EXCEPTION_THROWN(while(crossing.readSelected(f,1,6)) {},vr::MotionError);
+        const auto bad=dir.filePath("outside-corrupt.bin");
+        QVERIFY(QFile::copy(path,bad));
+        QFile changed(bad); QVERIFY(changed.open(QIODevice::ReadWrite));
+        QVERIFY(changed.seek(160)); QCOMPARE(changed.write("x",1),qint64(1)); changed.close();
+        vr::ArchiveReader corrupted(bad.toStdString());
+        QVERIFY_EXCEPTION_THROWN(corrupted.readSelected(f,3,9),vr::MotionError);
+        EngineOptions o; o.demo=true; o.storage=dir.path().toStdString(); o.shader=VR_TEST_SHADER;
+        o.width=64; o.height=64; o.bits=8; o.demoFps=8;
+        Controller controller(o);
+        controller.tool("files"); controller.openFile(0);
+        QTRY_VERIFY(controller.state()["replayReady"].toBool());
+        controller.inspectTiming();
+        QTRY_VERIFY(controller.timing()["canApply"].toBool());
+        controller.useContinuousRange();
+        QTRY_VERIFY(controller.state()["replayReady"].toBool());
+        QCOMPARE(controller.state()["analysisStart"].toDouble(),3./32);
+        QCOMPARE(controller.state()["analysisSeconds"].toDouble(),9./32);
+        controller.analyzeGlobal();
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.state()["offlineOutput"].toString().isEmpty(),15000);
+        QFile manifest(controller.state()["offlineOutput"].toString()+".json");
+        QVERIFY(manifest.open(QIODevice::ReadOnly));
+        const auto meta=QJsonDocument::fromJson(manifest.readAll()).object();
+        QCOMPARE(meta["firstBreakOutsideSelection"].toString(),QString("3"));
+        // Directly leave the 32 fps offline clip for the 8 fps camera.
+        // The live selection and subsequent motion session use the camera cadence.
+        controller.tool("select");
+        QCOMPARE(controller.image(0).size(),QSize(64,64));
+        QCOMPARE(controller.engine().snapshot().processingFps,8.);
+        controller.selectObject(4,4,24,24,false);
+        QTRY_VERIFY(controller.engine().snapshot().objectReady);
+        controller.magnifyRegion();
+        QTRY_VERIFY(!controller.image(1).isNull());
+        QVERIFY(controller.engine().snapshot().error.isEmpty());
+    }
+    void resultTraceWindow() {
+        QTemporaryDir dir;
+        AnalysisResult info;
+        info.trace=dir.path()+"/fixture.csv";
+        info.fps=64; info.low=2; info.high=20;
+        Frame source;
+        QFile csv(info.trace); QVERIFY(csv.open(QIODevice::WriteOnly)); csv.write(traceHeader());
+        for (unsigned i=0; i<300; ++i) {
+            source.sequence=i+17; source.timestamp=1000000000ULL+i*15625000ULL;
+            const auto row=traceRow(source.sequence,source.timestamp,.2*std::sin(i*2*3.14159265359*8/64),1,i!=10,.5);
+            QCOMPARE(csv.write(row),qint64(row.size()));
+        }
+        csv.close();
+        auto window=readTraceWindow(info,299,source);
+        QCOMPARE(window.waveform.size(),256); QVERIFY(window.spectrum.ready);
+        QVERIFY(window.spectrum.peakValid); QVERIFY(std::abs(window.spectrum.peak-8)<.02);
+        source.sequence=17+255; source.timestamp=1000000000ULL+255*15625000ULL;
+        window=readTraceWindow(info,255,source);
+        QVERIFY(!window.spectrum.ready); QCOMPARE(window.spectrum.samples,size_t(245));
+        ++source.timestamp;
+        QVERIFY_EXCEPTION_THROWN(readTraceWindow(info,255,source),std::runtime_error);
+    }
+    void missingRecordingDirectory() {
+        QTemporaryDir parent;
+        const QString storage=parent.filePath("camera-files");
+        EngineOptions options;
+        options.demo=true; options.width=64; options.height=48;
+        options.storage=storage.toStdString();
+        Controller controller(options);
+        QTRY_VERIFY(controller.state()["diskKnown"].toBool());
+        QVERIFY(QDir().rmdir(storage));
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.state()["diskKnown"].toBool(),3000);
+        controller.tool("record");
+        controller.record();
+        QVERIFY(!controller.state()["error"].toString().isEmpty());
+        QVERIFY(QDir().mkpath(storage));
+        QTRY_VERIFY_WITH_TIMEOUT(controller.state()["diskKnown"].toBool(),3000);
+        controller.record();
+        QTRY_VERIFY(controller.engine().recorder.status().frames>2);
+        controller.stopRecording();
+        QTRY_COMPARE(controller.state()["recordState"].toString(),QString("saved"));
+    }
+    void eventRecordingAndRecovery() {
+        QTemporaryDir dir;
+        EngineOptions options;
+        options.demo=true; options.width=128; options.height=96; options.bits=8;
+        options.demoFps=40; options.storage=dir.path().toStdString();
+        Controller controller(options);
+        QTRY_VERIFY(!controller.image(0).isNull());
+        controller.tool("record");
+        controller.armEvent(.25,.25,0);
+        QTRY_VERIFY(controller.state()["preRollSeconds"].toDouble()>=.25);
+        controller.record();
+        QTRY_COMPARE(controller.state()["recordState"].toString(),QString("saved"));
+        QCOMPARE(controller.files().size(),1);
+        const QString source=controller.files().first().toMap()["path"].toString();
+        QFile metadata(source+".json");
+        QVERIFY(metadata.open(QIODevice::ReadOnly));
+        auto report=QJsonDocument::fromJson(metadata.readAll()).object();
+        QCOMPARE(report["triggerCause"].toString(),QString("manual"));
+        QVERIFY(report["triggerFrameSaved"].toBool());
+        auto trigger=report["triggerSequence"].toString().toULongLong();
+        Frame frame;
+        vr::ArchiveReader reader(source.toStdString());
+        QVERIFY(reader.read(frame));
+        QCOMPARE(frame.sequence+10,trigger);
+        while(reader.read(frame)) {}
+        QCOMPARE(frame.sequence,trigger+9);
+        const QString broken=source+".partial";
+        QVERIFY(QFile::copy(source,broken));
+        QFile truncated(broken);
+        QVERIFY(truncated.open(QIODevice::ReadWrite));
+        QVERIFY(truncated.resize(truncated.size()-80));
+        truncated.close();
+        controller.tool("files");
+        QCOMPARE(controller.inspectDamaged().size(),1);
+        controller.recoverDamaged(broken);
+        QTRY_VERIFY(!controller.state()["recoveryBusy"].toBool());
+        QCOMPARE(controller.files().size(),2);
+        QVERIFY(QFileInfo::exists(broken));
+        controller.deleteDamaged(source);
+        QVERIFY(QFileInfo::exists(source));
+        controller.deleteDamaged(broken);
+        QVERIFY(!QFileInfo::exists(broken));
+    }
+    void resultLibraryExport() {
+        QTemporaryDir dir;
+        const auto source = dir.path()+"/example.vri", video = source+".1.vrv";
+        const Format fmt{16,16,16,8,64,1,true};
+        const uint64_t n=600;
+        TraceOverview overview(n);
+        {
+            vr::AtomicFile raw(source.toStdString()), amplified(video.toStdString()),
+                           csv((video+".csv").toStdString()), json((video+".json").toStdString());
+            auto hello=recordHeader(fmt,1);
+            raw.write(hello.data(),hello.size());
+            const QByteArray payload(256,'a'), pixels(4*8*8,0);
+            const auto crc=frameCRC(reinterpret_cast<const uint8_t *>(payload.constData()),payload.size());
+            const auto header=traceHeader();
+            csv.write(header.constData(),size_t(header.size()));
+            for (uint64_t i=0;i<n;i++) {
+                const uint64_t seq=17+i, timestamp=1000000000ULL+i*15625000ULL;
+                auto frame=recordHeader(fmt,2,seq,timestamp,crc);
+                raw.write(frame.data(),frame.size()); raw.write(payload.constData(),size_t(payload.size()));
+                std::array<uint8_t,40> h{};
+                std::memcpy(h.data(),"VRV1",4);
+                vr::putLE(h.data()+4,8,4); vr::putLE(h.data()+8,8,4); vr::putLE(h.data()+12,256,4);
+                vr::putLE(h.data()+16,seq,8); vr::putLE(h.data()+24,timestamp,8);
+                vr::putLE(h.data()+32,64,4); vr::putLE(h.data()+36,1,4);
+                amplified.write(h.data(),h.size()); amplified.write(pixels.constData(),size_t(pixels.size()));
+                EdgeSample sample;
+                sample.valid=i!=8; sample.quality=1; sample.displacement=.2*std::sin(i*2*3.14159265359*8/64);
+                if (i==16) sample.displacement=1;
+                overview.append(i,sample);
+                const auto row=traceRow(seq,timestamp,sample.displacement,1,sample.valid,.5);
+                csv.write(row.constData(),size_t(row.size()));
+            }
+            auto end=recordHeader(fmt,3,n,n*256); raw.write(end.data(),end.size()); raw.publish();
+            const auto bins=overview.json();
+            QCOMPARE(bins.size(),512);
+            const auto anomaly=bins[int(16*512/n)].toObject();
+            QCOMPARE(anomaly["maxIndex"].toInt(),16); QCOMPARE(anomaly["max"].toDouble(),1.);
+            const auto gap=bins[int(8*512/n)].toObject(); QVERIFY(gap["valid"].toInt()<gap["samples"].toInt());
+            writeJson(json,{{"version",1},{"source","example.vri"},{"firstFrame","0"},{"frames",QString::number(n)},
+                            {"roi",QJsonArray{2,2,8,8}},{"lowHz",2},{"highHz",20},{"phaseGain",10},
+                            {"mmPerPixel",.5},{"edgeMeasurement",true},{"traceOverview",bins}});
+            csv.publish(); json.publish(); amplified.publish();
+        }
+        EngineOptions options; options.demo=true; options.width=64; options.height=64;
+        options.bits=8; options.demoFps=60; options.storage=dir.path().toStdString();
+        Controller controller(options);
+        controller.tool("files"); QCOMPARE(controller.results().size(),1);
+        controller.openResult(video); QTRY_VERIFY_WITH_TIMEOUT(controller.state()["replayReady"].toBool(),5000);
+        QCOMPARE(controller.resultOverview().size(),512);
+        controller.seek(4.5); QTRY_VERIFY_WITH_TIMEOUT(controller.state()["spectrumReady"].toBool(),5000);
+        QCOMPARE(controller.state()["resultFrame"].toInt(),288);
+        controller.exportSpectrumWindow();
+        const auto prefix=controller.state()["spectrumExport"].toString();
+        QVERIFY2(!prefix.isEmpty(),qPrintable(controller.state()["error"].toString()));
+        QFile metadata(dir.filePath(prefix+".json")); QVERIFY(metadata.open(QIODevice::ReadOnly));
+        auto params=QJsonDocument::fromJson(metadata.readAll()).object();
+        QCOMPARE(params["lastSourceFrame"].toString(),QString("288")); QCOMPARE(params["firstSourceFrame"].toString(),QString("33"));
+        QCOMPARE(params["mmPerPixel"].toDouble(),.5); QVERIFY(std::abs(params["peakHz"].toDouble()-8)<.01);
+        QFile spectrum(dir.filePath(prefix+".csv")); QVERIFY(spectrum.open(QIODevice::ReadOnly));
+        QCOMPARE(spectrum.readLine(),QByteArray("frequency_hz,amplitude_px,amplitude_mm\n"));
+        int count=0; while (!spectrum.atEnd()) { QVERIFY(!spectrum.readLine().isEmpty()); ++count; }
+        QCOMPARE(count,129);
+    }
     void panelMenuClearance() {
         QTemporaryDir dir;
         EngineOptions options; options.demo=true; options.width=320; options.height=200;
@@ -70,6 +286,43 @@ class UiTest : public QObject {
         controller.openFile(0); QTRY_VERIFY_WITH_TIMEOUT(controller.state()["replayReady"].toBool(),5000); check(panel);
         QVERIFY(window->setProperty("frequencyPanel",true)); check(panel);
         QVERIFY(window->setProperty("frequencyPanel",false)); QVERIFY(window->setProperty("rangePanel",true)); check(panel);
+    }
+    void sourceRateAndScale() {
+        QTemporaryDir dir;
+        EngineOptions options;
+        options.demo=true; options.width=320; options.height=200; options.bits=10;
+        options.demoFps=60; options.storage=dir.path().toStdString();
+        options.shader=qEnvironmentVariable("VR_TEST_SHADER_PATH",VR_TEST_SHADER).toStdString();
+        Engine engine(options);
+        engine.start();
+        QTRY_VERIFY_WITH_TIMEOUT(engine.snapshot().sequence>0,5000);
+        engine.setTool("select");
+        engine.selectObject(QRectF(100,85,130,30));
+        QTRY_VERIFY_WITH_TIMEOUT(engine.snapshot().objectReady,5000);
+        engine.confirmObject();
+        engine.chooseEdge({160,96});
+        QTRY_VERIFY_WITH_TIMEOUT(engine.snapshot().edgeReady,5000);
+        engine.setScale({20,20},{23,24},10);
+        QCOMPARE(engine.snapshot().mmPerPixel,2.);
+        QVERIFY_EXCEPTION_THROWN(engine.setScale({20,20},{20,20},1),std::runtime_error);
+        QCOMPARE(engine.snapshot().mmPerPixel,2.);
+        engine.chooseReferenceEdge({160,154});
+        QTRY_VERIFY_WITH_TIMEOUT(!engine.snapshot().selectionBusy,5000);
+        QVERIFY2(engine.snapshot().hasReferenceEdge,qPrintable(engine.snapshot().error));
+        engine.finishSelection();
+        // The synthetic 12 Hz motion aliases to 3 Hz if measurement were
+        // accidentally run with 15 fps magnification.
+        engine.setParameters(10,2,5,15,.04);
+        engine.setTool("magnify");
+        QTRY_VERIFY_WITH_TIMEOUT(engine.snapshot().spectrumReady || !engine.snapshot().error.isEmpty(),12000);
+        const auto state=engine.snapshot();
+        QVERIFY2(state.spectrumReady,qPrintable(state.error));
+        QVERIFY(!state.peakValid);
+        QCOMPARE(state.spectrum.size(),129);
+        QVERIFY(std::abs(state.spectrum.back().toMap()["frequency"].toDouble()-30.) < .01);
+        engine.setTool("preview");
+        engine.clearScale();
+        QCOMPARE(engine.snapshot().mmPerPixel,0.);
     }
     void gainControls() {
         QTemporaryDir dir;
@@ -227,6 +480,25 @@ class UiTest : public QObject {
             }
         };
         verifyOutput(10,12,100,64); capture("region-clip-result");
+        const auto resultPath=controller.state()["offlineOutput"].toString();
+        QFile manifest(resultPath+".json"); QVERIFY(manifest.open(QIODevice::ReadOnly));
+        const auto params=QJsonDocument::fromJson(manifest.readAll()).object();
+        QCOMPARE(params["firstFrame"].toString(),QString("10"));
+        QCOMPARE(params["frames"].toString(),QString("12"));
+        QVERIFY(!QFileInfo::exists(resultPath+".csv"));
+        controller.playPause();
+        QCOMPARE(controller.state()["tool"].toString(),QString("result"));
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.state()["playing"].toBool(),5000);
+        QTRY_COMPARE(controller.engine().snapshot().replayIndex,uint64_t(21));
+        QCOMPARE(controller.image(1).size(),QSize(100,64));
+        controller.stepFrame(-1);
+        QTRY_COMPARE(controller.engine().snapshot().replayIndex,uint64_t(20));
+        controller.tool("files");
+        QCOMPARE(controller.results().size(),1);
+        controller.tool("select");
+        QCOMPARE(controller.state()["fileName"].toString(),QString());
+        controller.tool("files"); controller.openFile(0);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.state()["replayReady"].toBool(),5000);
         controller.seek(20./60); QTRY_COMPARE(controller.engine().snapshot().replayIndex,uint64_t(20));
         controller.analysisRange(.15); controller.analyzeGlobal();
         QTRY_VERIFY_WITH_TIMEOUT(!controller.state()["offlineBusy"].toBool(),30000);
@@ -239,7 +511,7 @@ class UiTest : public QObject {
         controller.seek((source.size()-1)/60.); QTRY_COMPARE(controller.engine().snapshot().replayIndex,uint64_t(source.size()-1));
         QTRY_VERIFY_WITH_TIMEOUT(controller.state()["replayReady"].toBool(),5000);
         controller.analyzeGlobal(); QVERIFY(!controller.state()["offlineBusy"].toBool());
-        QVERIFY(controller.state()["error"].toString().contains("两帧"));
+        QVERIFY(controller.state()["error"].toString().contains("三帧"));
         controller.seek(20./60); QTRY_VERIFY_WITH_TIMEOUT(controller.state()["replayReady"].toBool(),5000);
         QVERIFY(window->setProperty("rangePanel",true)); capture("analysis-range");
         auto inspector=window->findChild<QQuickItem *>("inspector"); QVERIFY(inspector); QVERIFY(inspector->height()<=584);
@@ -524,6 +796,9 @@ class UiTest : public QObject {
         auto offline=estimateMotionLoad(c,320,200,320,10);
         // 31x23 + 15x11 + 7x5 = 913 phase samples, nine padding frames per end.
         QCOMPARE(offline.scratchBytes,uint64_t(10*(64000+16+3*913*4)+18*913*4));
+        const auto nearFastLimit=estimateMotionLoad(c,320,200,320,100);
+        // Nominal 30 Hz / low 3 Hz: ceiling(3*37.5/3)=38 per end.
+        QCOMPARE(nearFastLimit.scratchBytes,uint64_t(100*(64000+16+3*913*4)+76*913*4));
         QCOMPARE(offline.outputBytes,uint64_t(10*(40+31*23*4)));
         QCOMPARE(motionLimit(offline,false,ample,ample),MotionLimit::None);
         QCOMPARE(motionLimit(offline,false,ample,motionReserve+offline.scratchBytes+offline.outputBytes-1),MotionLimit::Disk);
@@ -580,7 +855,10 @@ class UiTest : public QObject {
         QVERIFY(!engine.rootObjects().isEmpty());
         auto window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
-        window->showFullScreen();
+        // The offscreen platform advertises an 800 x 600 desktop. Drive the
+        // same 1024 x 600 touch surface as the deployed application.
+        if (QGuiApplication::platformName()=="offscreen") window->resize(1024,600);
+        else window->showFullScreen();
         QTRY_VERIFY_WITH_TIMEOUT(!controller.image(0).isNull(), 10000);
         auto camera = window->findChild<FrameView *>("cameraView");
         auto inspector = window->findChild<QQuickItem *>("inspector");
@@ -1156,6 +1434,18 @@ class UiTest : public QObject {
                  qPrintable(controller.state()["error"].toString()));
         QVERIFY(QFileInfo::exists(controller.state()["offlineOutput"].toString()));
         capture("offline");
+        const auto result=controller.state()["offlineOutput"].toString();
+        QFile csv(result+".csv"); QVERIFY(csv.open(QIODevice::ReadOnly)); QCOMPARE(csv.readLine(),traceHeader());
+        uint64_t lines=0; while (!csv.atEnd()) { QVERIFY(!csv.readLine().isEmpty()); ++lines; }
+        vr::ArchiveReader archive(controller.files()[0].toMap()["path"].toString().toStdString());
+        QCOMPARE(lines,archive.frameCount());
+        controller.openResult(result);
+        QCOMPARE(controller.state()["tool"].toString(),QString("result"));
+        QTRY_VERIFY_WITH_TIMEOUT(controller.state()["replayReady"].toBool(),5000);
+        QVERIFY(controller.state()["resultTrace"].toBool());
+        QCOMPARE(controller.state()["resultWaveform"].toList().size(),1);
+        controller.seek((lines-1)/archive.fps());
+        QTRY_COMPARE(controller.state()["resultWaveform"].toList().size(),int(std::min<uint64_t>(lines,256)));
         controller.tool("preview");
         controller.tool("select");
         controller.selectObject(100, 85, 130, 30, false);
@@ -1172,6 +1462,14 @@ class UiTest : public QObject {
         QVERIFY(std::abs(controller.state()["peak"].toDouble() - 12) < 0.5);
         QCOMPARE(controller.image(1).size(), controller.state()["roi"].toRect().size());
         capture("magnify");
+        controller.armEvent(.25,.2,.001);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.state()["eventArmed"].toBool(),5000);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.state()["recordState"].toString(),QString("saved"),5000);
+        QCOMPARE(controller.state()["tool"].toString(),QString("magnify"));
+        QCOMPARE(controller.files().size(),2);
+        QFile triggered(controller.files().first().toMap()["path"].toString()+".json");
+        QVERIFY(triggered.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(triggered.readAll()).object()["triggerCause"].toString(),QString("band-amplitude"));
         controller.tool("preview");
         controller.mode("direct");
         QTRY_COMPARE(controller.state()["mode"].toString(), QString("direct"));

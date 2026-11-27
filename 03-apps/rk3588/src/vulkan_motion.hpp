@@ -41,6 +41,8 @@ public:
     VulkanMotion(const VulkanMotion&) = delete;
     VulkanMotion& operator=(const VulkanMotion&) = delete;
     std::vector<float> process(const Frame&);
+    // Applied to explicitly decimated streams; the original frame identity stays intact.
+    std::vector<float> process(const Frame&, uint64_t processingSequence);
     // Complete-clip offline path. Flattened phases are ordered by pyramid level.
     // Extraction is sequential; reconstruction is stateless and accepts any frame.
     size_t phaseCount() const;

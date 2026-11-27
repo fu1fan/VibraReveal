@@ -11,6 +11,8 @@
 #include "mobile_sam.hpp"
 #endif
 #include <QDateTime>
+#include <QJsonArray>
+#include <QUuid>
 #include <QDir>
 #include <QPainter>
 #include <algorithm>
@@ -131,7 +133,11 @@ void Engine::start() {
 void Engine::shutdown() {
     stopping_ = true;
     offlineCancel_ = true;
-    recorder.stop("程序退出");
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        resetEvent();
+        recorder.stop("程序退出");
+    }
     streaming.cancel();
     cv_.notify_all();
     if (capture_.joinable())
@@ -162,7 +168,7 @@ uint64_t Engine::admitMotion(bool offline, double fps, double low, double high, 
             throw std::runtime_error("分析起点或时长无效");
         frames-=start;
         if (seconds>0) frames=std::min(frames,uint64_t(std::ceil(std::min(seconds,double(frames)/c.fps)*c.fps-1e-9)));
-        if (frames<2) throw std::runtime_error("分析区间至少需要两帧");
+        if (frames<3) throw std::runtime_error("零相位分析区间至少需要三帧");
         availableDisk=std::min(std::filesystem::space(options_.storage).available,
                               std::filesystem::space(std::filesystem::path(archive).parent_path()).available);
     }
@@ -179,7 +185,8 @@ uint64_t Engine::admitMotion(bool offline, double fps, double low, double high, 
     if (options_.demo) availableMemory=4ULL*1024*1024*1024;
 #endif
     if (!availableMemory) throw std::runtime_error("无法读取可用内存，未启动运动放大");
-    const auto estimate=estimateMotionLoad(c,width,height,stride,frames);
+    auto estimate=estimateMotionLoad(c,width,height,stride,frames);
+    if (offline) estimate.outputBytes=loadAdd(estimate.outputBytes,loadAdd(1024*1024,state_.areaMode ? 0 : loadMultiply(frames,160)));
     const QString summary=offline
         ? QString("预估计算 %1 s · 临时及输出 %2 GiB · 内存 %3 MiB（不含磁盘耗时）")
               .arg(estimate.computeSeconds,0,'f',1).arg(double(loadAdd(estimate.scratchBytes,estimate.outputBytes))/1073741824.,0,'f',2)
@@ -205,12 +212,25 @@ void Engine::ensureCameraStable() const {
 }
 void Engine::requireCameraEdit() const {
     const auto recording=recorder.status().state;
-    if (!state_.ready || !state_.exposureSupported || state_.cameraChangingFps ||
+    if (!state_.ready || state_.eventArmed || !state_.exposureSupported || state_.cameraChangingFps ||
         (state_.tool!="preview" && state_.tool!="focus") || streaming.status().busy ||
         recording==RecordingStatus::Recording || recording==RecordingStatus::Draining)
         throw std::runtime_error("当前状态锁定相机参数，请返回预览并结束录制或传输");
 }
+void Engine::resetEdgeSelection() {
+    activeEdge_.reset();
+    targetOverlay_ = {};
+    state_.hasReferenceEdge = state_.measurementValid = state_.peakValid = false;
+    state_.referenceEdgePoint = {};
+    state_.inlierFraction = state_.quality = state_.displacement = state_.peakAmplitude = 0;
+}
+void Engine::resetScale() {
+    state_.mmPerPixel = 0;
+    state_.scaleA = state_.scaleB = {};
+}
 void Engine::invalidateMeasurement() {
+    resetEdgeSelection();
+    resetScale();
     state_.regionReady=state_.areaMode=state_.canChooseEdge=false;
     state_.edgeReady=state_.objectReady=false; state_.roi={}; state_.overlay={};
     state_.motionEstimate.clear(); reference_.reset(); work_.clear();
@@ -244,7 +264,16 @@ void Engine::captureFps(double fps) {
     state_.cameraBusy=true; state_.cameraChangingFps=true; state_.exposureAuto=false;
     state_.cameraStatus="正在切换采集帧率…"; state_.error.clear();
 }
-void Engine::setTool(const QString &tool) {
+// Invalid or non-integral cadence is rejected at admission, before capture
+// sees a new decimation factor.
+static uint64_t motionFrameStep(double source, double processing) {
+    if (!std::isfinite(source) || !std::isfinite(processing) || processing<1 || processing>source)
+        return 0;
+    const double ratio=source/processing;
+    const auto step=std::llround(ratio);
+    return std::abs(ratio-step)<=.001 ? uint64_t(step) : 0;
+}
+void Engine::setTool(const QString &tool, bool selectFromLiveCamera) {
     std::lock_guard<std::mutex> l(mutex_);
     if (state_.offlineBusy)
         throw std::runtime_error("请先取消或完成离线分析");
@@ -252,9 +281,18 @@ void Engine::setTool(const QString &tool) {
         throw std::runtime_error("正在调整相机，请等待曝光或帧率稳定");
     if (tool == "magnify" && (!(state_.edgeReady || state_.regionReady) || !referenceArchive_.empty()))
         throw std::runtime_error("请先在实时画面选择放大区域或测量边缘");
-    if (tool == "magnify")
+    if (tool == "magnify") {
+        const auto step=motionFrameStep(state_.format.fps(),state_.processingFps);
+        if (!state_.ready || !step) throw std::runtime_error("处理帧率与实时采集帧率不匹配");
         admitMotion(false,state_.processingFps,state_.low,state_.high,state_.alpha);
-    if ((tool == "preview" || tool == "focus" || tool == "direct") && !referenceArchive_.empty()) {
+        motionFrameStep_=step;
+    }
+    const bool liveSelection=tool=="select" && (selectFromLiveCamera || state_.tool!="replay");
+    if (liveSelection && (!state_.ready || !latest_))
+        throw std::runtime_error("相机尚未就绪");
+    if ((tool == "preview" || tool == "focus" || tool == "direct" || liveSelection) && !referenceArchive_.empty()) {
+        resetEdgeSelection();
+        resetScale();
         referenceArchive_.clear();
         reference_.reset();
         state_.regionReady = state_.areaMode = state_.canChooseEdge = false;
@@ -267,11 +305,9 @@ void Engine::setTool(const QString &tool) {
         }
     }
     if (tool == "select") {
-        if (state_.tool == "replay" && !state_.replayReady)
+        if (!liveSelection && !state_.replayReady)
             throw std::runtime_error("正在读取回放帧，请稍候");
-        if (state_.tool != "replay") {
-            if (!latest_)
-                throw std::runtime_error("相机尚未就绪");
+        if (liveSelection) {
             reference_ = latest_;
             referenceArchive_.clear();
             referenceFps_ = state_.format.fps();
@@ -282,18 +318,21 @@ void Engine::setTool(const QString &tool) {
         state_.image = frameImage(*reference_);
         state_.overlay = {};
         ++state_.displayRevision;
+        resetEdgeSelection();
         state_.selectionStep = 1;
         state_.regionReady = state_.areaMode = state_.canChooseEdge = false;
         state_.objectReady = state_.edgeReady = false;
         state_.roi = {};
     }
+    if (state_.eventArmed && state_.tool != tool) resetEvent();
     state_.tool = tool;
     state_.selectionBusy = false;
     state_.error.clear();
     state_.inset = {};
     state_.spectrum.clear();
     state_.samples = 0;
-    state_.spectrumReady = false;
+    state_.spectrumReady = state_.peakValid = state_.measurementValid = false;
+    state_.peak = state_.peakAmplitude = state_.quality = state_.inlierFraction = 0;
     state_.overlay = {};
     command_ = {};
     work_.clear();
@@ -346,6 +385,7 @@ void Engine::chooseEdge(const QPointF &point) {
     if (state_.tool != "select" || !state_.objectReady || state_.selectionStep != 2 || state_.selectionBusy)
         return;
     command_ = {};
+    resetEdgeSelection();
     command_.kind = Command::Edge;
     state_.edgeReady = false;
     state_.selectionBusy = true;
@@ -356,9 +396,57 @@ void Engine::chooseEdge(const QPointF &point) {
     ++generation_;
     cv_.notify_all();
 }
+void Engine::chooseReferenceEdge(const QPointF &point) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_.tool != "select" || !state_.edgeReady || !activeEdge_ || state_.selectionBusy)
+        throw std::runtime_error("请先选定目标边缘");
+    command_ = {};
+    command_.kind = Command::ReferenceEdge;
+    command_.rect = QRectF(point, QSizeF());
+    state_.selectionBusy = true;
+    state_.error.clear();
+    state_.message = "正在选择固定参照边缘…";
+    ++generation_;
+    cv_.notify_all();
+}
+void Engine::clearReferenceEdge() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_.tool != "select" || !activeEdge_ || state_.selectionBusy)
+        return;
+    auto edge = std::make_shared<EdgeMeasurement>(*activeEdge_);
+    edge->clearBackground();
+    activeEdge_ = std::move(edge);
+    state_.hasReferenceEdge = false;
+    state_.referenceEdgePoint = {};
+    state_.overlay = targetOverlay_;
+    state_.message = "测量目标边缘法向位移";
+    ++state_.displayRevision;
+}
+void Engine::setScale(const QPointF &a, const QPointF &b, double lengthMm) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_.tool != "select" || !reference_ || state_.selectionBusy)
+        throw std::runtime_error("请在冻结参考帧上进行平面标定");
+    auto contains = [&](const QPointF &p) {
+        return p.x() >= 0 && p.x() <= reference_->width - 1 && p.y() >= 0 && p.y() <= reference_->height - 1;
+    };
+    const double distance = std::hypot(a.x() - b.x(), a.y() - b.y());
+    if (!contains(a) || !contains(b) || distance < 1 || !std::isfinite(lengthMm) || lengthMm <= 0)
+        throw std::runtime_error("标定需要画面内两个不同位置及正的已知长度");
+    state_.mmPerPixel = lengthMm / distance;
+    state_.scaleA = a;
+    state_.scaleB = b;
+    ++state_.displayRevision;
+}
+void Engine::clearScale() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_.offlineBusy)
+        throw std::runtime_error("正在分析，无法更改标定");
+    resetScale();
+    ++state_.displayRevision;
+}
 void Engine::confirmObject() {
     std::lock_guard<std::mutex> l(mutex_);
-    if (!state_.objectReady || state_.selectionBusy || !state_.canChooseEdge)
+    if (state_.tool != "select" || !state_.objectReady || state_.selectionBusy || !state_.canChooseEdge)
         throw std::runtime_error("请先选定对象");
     state_.regionReady=false; state_.areaMode=false;
     state_.selectionStep = 2;
@@ -366,14 +454,14 @@ void Engine::confirmObject() {
 }
 void Engine::confirmRegion() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!state_.objectReady || state_.selectionBusy || state_.roi.width()<8 || state_.roi.height()<8)
+    if (state_.tool != "select" || !state_.objectReady || state_.selectionBusy || state_.roi.width()<8 || state_.roi.height()<8)
         throw std::runtime_error("请先框选有效放大区域");
     state_.regionReady=true; state_.areaMode=true; state_.edgeReady=false;
     state_.spectrum.clear(); state_.spectrumReady=false; state_.samples=0;
 }
 void Engine::finishSelection() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!state_.edgeReady && !state_.regionReady)
+    if (state_.tool != "select" || state_.selectionBusy || (!state_.edgeReady && !state_.regionReady))
         throw std::runtime_error("请先选定测量边缘");
     state_.tool = referenceArchive_.empty() ? "preview" : "replay";
     state_.overlay = {};
@@ -384,19 +472,26 @@ void Engine::finishSelection() {
 }
 void Engine::setParameters(double alpha, double low, double high, double fps, double focus) {
     std::lock_guard<std::mutex> l(mutex_);
+    if (state_.offlineBusy) throw std::runtime_error("请先结束离线分析再修改参数");
     const double source = referenceArchive_.empty() ? state_.format.fps() : referenceFps_;
+    const auto step=motionFrameStep(source,fps);
     if (!std::isfinite(alpha) || alpha < 0 || alpha > 80 || !std::isfinite(low) || !std::isfinite(high) ||
         !std::isfinite(fps) || fps < 1 || low <= 0 || low >= high || high >= fps / 2 ||
         !std::isfinite(focus) || focus < .001 || focus > .5 || (!state_.ready && referenceArchive_.empty()) ||
-        fps > source || std::abs(source / fps - std::round(source / fps)) > .001)
+        !step)
         throw std::runtime_error("频段需满足 0 < 下限 < 上限 < 处理帧率/2；处理帧率须整除采集帧率");
-    if (state_.tool == "magnify")
+    if (state_.tool == "magnify") {
         admitMotion(false,fps,low,high,alpha);
+        motionFrameStep_=step;
+    }
     state_.alpha = alpha;
     state_.low = low;
     state_.high = high;
     state_.processingFps = fps;
     state_.focus = focus;
+    state_.spectrum.clear();
+    state_.spectrumReady = state_.peakValid = state_.measurementValid = false;
+    state_.samples=0; state_.peak=state_.peakAmplitude=0;
     ++generation_;
     work_.clear();
     cv_.notify_all();
@@ -421,9 +516,12 @@ void Engine::startOffline(const std::string &path, uint64_t start, double second
         state_.regionReady=previous.regionReady; state_.edgeReady=previous.edgeReady;
         throw;
     }
+    if (global) resetEdgeSelection();
     state_.tool = "offline";
     state_.offlineBusy = true;
     state_.offlineOutput.clear();
+    state_.offlineStage.clear();
+    state_.offlineProgress = 0;
     state_.error.clear();
     offlineCancel_ = false;
     command_ = {};
@@ -438,11 +536,13 @@ void Engine::startOffline(const std::string &path, uint64_t start, double second
     cv_.notify_all();
 }
 void Engine::cancelOffline() { offlineCancel_ = true; }
-void Engine::replay(const std::string &path, uint64_t index) {
+void Engine::replay(const std::string &path, uint64_t index, const AnalysisResult &result) {
     std::lock_guard<std::mutex> l(mutex_);
     if (state_.offlineBusy)
         return;
     if (referenceArchive_ != path) {
+        resetEdgeSelection();
+        resetScale();
         state_.regionReady = state_.areaMode = state_.canChooseEdge = false;
         state_.edgeReady = state_.objectReady = false;
         state_.roi = {};
@@ -452,6 +552,7 @@ void Engine::replay(const std::string &path, uint64_t index) {
     state_.error.clear();
     command_ = {};
     command_.kind = Command::Replay;
+    command_.result = result;
     command_.path = path;
     command_.index = index;
     work_.clear();
@@ -531,6 +632,10 @@ void Engine::captureLoop() {
             state_.high = std::min(25., state_.processingFps * .4);
             state_.low = std::min(8., state_.high * .5);
         }
+        // Quantitative samples use the sensor cadence, independently of the
+        // smaller set of frames admitted to Vulkan for visual magnification.
+        Spectrum sourceSpectrum(format.fps());
+        uint64_t sampleGeneration=UINT64_MAX, lastSpectrumTime=0;
         auto next = Clock::now();
         uint64_t seq = 0, last = 0, lastTime = 0;
         bool first = true;
@@ -638,23 +743,79 @@ void Engine::captureLoop() {
                 recorder.stop("相机采集不连续，已停止此录像");
                 streaming.cancel();
                 std::lock_guard<std::mutex> l(mutex_);
-                state_.error = "采集序号或时间戳出现缺口，测量已停止";
-                if (state_.tool == "magnify")
+                state_.cameraStatus = "实时相机采集序号或时间戳出现缺口";
+                if (referenceArchive_.empty() && !state_.offlineBusy)
+                    state_.error = "采集序号或时间戳出现缺口，测量已停止";
+                resetEvent();
+                if (state_.tool == "magnify") {
                     state_.tool = "preview";
-                work_.clear();
-                ++generation_;
+                    state_.spectrumReady = false;
+                    state_.spectrum.clear();
+                    work_.clear();
+                    ++generation_;
+                }
             }
             first = false;
             last = frame->sequence;
             lastTime = frame->timestamp;
-            recorder.submit(frame);
+            captureRecording(frame);
             streaming.submit(frame);
+            std::shared_ptr<const EdgeMeasurement> edge;
+            uint64_t sampleSession = 0;
+            double bandLow = 0, bandHigh = 0;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (state_.tool == "magnify" && !state_.areaMode) {
+                    edge = activeEdge_;
+                    sampleSession = generation_;
+                    bandLow = state_.low;
+                    bandHigh = state_.high;
+                }
+            }
+            if (edge) {
+                if (sampleSession != sampleGeneration) {
+                    sourceSpectrum.reset(format.fps());
+                    sampleGeneration = sampleSession;
+                    lastSpectrumTime = 0;
+                }
+                const auto sample = edge->evaluate(*frame);
+                if (sample.valid)
+                    sourceSpectrum.append(sample.displacement, frame->timestamp);
+                else
+                    sourceSpectrum.reset(format.fps());
+                // FFT and QML conversion are throttled; every valid source
+                // sample still enters the window, including undisplayed frames.
+                const bool update =
+                    !sample.valid || !lastSpectrumTime || frame->timestamp - lastSpectrumTime >= 100000000;
+                SpectrumResult current;
+                QVariantList bins;
+                if (update) {
+                    current = sourceSpectrum.result(bandLow, bandHigh);
+                    bins = spectrumVariant(current);
+                    lastSpectrumTime = frame->timestamp;
+                }
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (generation_ == sampleSession) {
+                    state_.displacement = sample.valid ? sample.displacement : 0;
+                    state_.measurementValid = sample.valid;
+                    state_.quality = sample.quality;
+                    state_.inlierFraction = sample.inlierFraction;
+                    if (update) {
+                        state_.spectrum = std::move(bins);
+                        state_.samples = current.samples;
+                        state_.spectrumReady = current.ready;
+                        state_.peak = current.peak;
+                        state_.spectrumSequence = frame->sequence;
+                        state_.peakValid = current.peakValid;
+                        state_.peakAmplitude = current.peakAmplitude;
+                    }
+                }
+            }
             {
                 std::lock_guard<std::mutex> l(mutex_);
                 latest_ = frame;
                 if (state_.tool == "magnify") {
-                    const uint64_t divisor = uint64_t(std::llround(format.fps() / state_.processingFps));
-                    if (frame->sequence % divisor == 0) {
+                    if (frame->sequence % motionFrameStep_ == 0) {
                         // Shader/pipeline creation is not part of a measurement.
                         // Keep one recent sample until the processor is ready;
                         // enforce continuity and the queue bound after that point.
@@ -690,6 +851,7 @@ void Engine::captureLoop() {
         recorder.stop("相机断开，已停止此录像");
         streaming.cancel();
         std::lock_guard<std::mutex> l(mutex_);
+        resetEvent();
         state_.ready = false;
         state_.error = QString::fromUtf8(e.what());
         state_.message = "相机不可用";
@@ -702,8 +864,8 @@ void Engine::computeLoop() {
     std::unique_ptr<VulkanMotion> analyzer, motion;
     uint32_t analyzerW = 0, analyzerH = 0;
     uint64_t activeGeneration = UINT64_MAX, processingSequence = 0;
-    EdgeSignal signal;
-    Spectrum spectrum;
+    const EdgeMeasurement emptySignal;
+    QImage motionOverlay;
     std::vector<uint8_t> objectMask, edges;
     std::shared_ptr<const Frame> selectedFrame;
 #ifdef VR_TOUCH_RKNN
@@ -730,6 +892,7 @@ void Engine::computeLoop() {
         Command command;
         std::shared_ptr<const Frame> frame, reference;
         uint64_t generation;
+        std::shared_ptr<const EdgeMeasurement> selectedEdge;
         {
             std::unique_lock<std::mutex> l(mutex_);
             cv_.wait(l, [&] { return stopping_ || command_.kind != Command::None || !work_.empty(); });
@@ -737,6 +900,7 @@ void Engine::computeLoop() {
                 break;
             config = state_;
             generation = generation_;
+            selectedEdge=activeEdge_;
             command = command_;
             command_ = {};
             reference = reference_;
@@ -746,6 +910,7 @@ void Engine::computeLoop() {
             }
         }
         try {
+            const auto &signal=selectedEdge ? *selectedEdge : emptySignal;
             // Release replay buffers/file handles on returning to live preview,
             // so deleting the last viewed archive promptly frees its disk space.
             if (command.kind != Command::Replay &&
@@ -755,7 +920,7 @@ void Engine::computeLoop() {
             if (activeGeneration != generation) {
                 motion.reset();
                 processingSequence = 0;
-                spectrum.reset(config.processingFps);
+                motionOverlay={};
                 activeGeneration = generation;
             }
             if (command.kind == Command::Object) {
@@ -847,11 +1012,12 @@ void Engine::computeLoop() {
             if (command.kind == Command::Edge) {
                 if (!selectedFrame)
                     continue;
-                signal.setReference(*selectedFrame, edges, command.rect.x(), command.rect.y());
+                auto selected=std::make_shared<EdgeMeasurement>();
+                selected->setReference(*selectedFrame, edges, command.rect.x(), command.rect.y());
                 // Use the actual selected samples, not the whole object's box.
                 // Keep context on both sides of the edge for the motion pyramid.
                 int left = selectedFrame->width, top = selectedFrame->height, right = 0, bottom = 0;
-                for (const auto &point : signal.points()) {
+                for (const auto &point : selected->points()) {
                     left = std::min(left, int(point.x));
                     top = std::min(top, int(point.y));
                     right = std::max(right, int(point.x));
@@ -866,12 +1032,14 @@ void Engine::computeLoop() {
                     overlayImage(selectedFrame->width, selectedFrame->height, edges, qRgb(255, 69, 58));
                 QPainter p(&overlay);
                 p.setPen(QPen(QColor("#ff453a"), 3));
-                for (const auto &point : signal.points())
+                for (const auto &point : selected->points())
                     p.drawPoint(point.x, point.y);
                 p.end();
                 std::lock_guard<std::mutex> l(mutex_);
                 if (generation != generation_)
                     continue;
+                activeEdge_=selected;
+                targetOverlay_=overlay;
                 state_.regionReady=false; state_.areaMode=false;
                 state_.edgeReady = true;
                 state_.selectionBusy = false;
@@ -882,13 +1050,49 @@ void Engine::computeLoop() {
                 ++state_.displayRevision;
                 continue;
             }
+            if (command.kind == Command::ReferenceEdge) {
+                if (!selectedFrame || !selectedEdge)
+                    throw std::runtime_error("目标边缘已失效");
+                // The fixed reference may lie outside the target object mask.
+                auto field = analyze(*selectedFrame, config.focus, {});
+                auto combined = std::make_shared<EdgeMeasurement>(*selectedEdge);
+                combined->setBackground(*selectedFrame, field.peaks, command.rect.x(), command.rect.y());
+                const auto &background = *combined->background();
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (generation != generation_)
+                    continue;
+                activeEdge_ = combined;
+                state_.referenceEdgePoint = QPointF(background.anchorX(), background.anchorY());
+                state_.hasReferenceEdge = true;
+                state_.overlay = targetOverlay_;
+                QPainter painter(&state_.overlay);
+                painter.setPen(QPen(QColor("#37cc8b"), 3));
+                for (const auto &p : background.points())
+                    painter.drawPoint(p.x, p.y);
+                painter.end();
+                state_.selectionBusy = false;
+                state_.message = "已设置固定参照，测量两条平行边缘的相对位移";
+                ++state_.displayRevision;
+                continue;
+            }
             if (command.kind == Command::Replay) {
                 if (!playbackReader || playbackPath!=command.path) {
                     playbackReader=std::make_unique<ArchiveReader>(command.path); playbackPath=command.path;
                 }
                 auto &reader=*playbackReader;
                 auto playback = std::make_shared<Frame>();
-                reader.readAt(command.index,*playback);
+                reader.readAt(command.index,*playback,true);
+                QImage resultImage;
+                TraceWindow window;
+                const auto &analysis = command.result;
+                if (!analysis.path.isEmpty()) {
+                    if (command.index < analysis.first)
+                        throw std::runtime_error("结果帧超出保存区间");
+                    const auto index = command.index - analysis.first;
+                    resultImage = readAmplifiedFrame(analysis, index, *playback);
+                    window = readTraceWindow(analysis, index, *playback);
+                }
+                const auto originalImage = frameImage(*playback);
                 std::lock_guard<std::mutex> l(mutex_);
                 if (generation != generation_)
                     continue;
@@ -905,7 +1109,25 @@ void Engine::computeLoop() {
                 referenceArchive_ = command.path;
                 referenceFps_ = reader.fps();
                 state_.referenceSequence = playback->sequence;
-                state_.image = frameImage(*playback);
+                state_.image = originalImage;
+                state_.inset = resultImage;
+                state_.resultWaveform = window.waveform;
+                state_.sequence = playback->sequence;
+                state_.timestamp = playback->timestamp;
+                state_.windowFirstTimestamp = window.firstTimestamp;
+                state_.windowLastTimestamp = window.lastTimestamp;
+                if (!analysis.path.isEmpty()) {
+                    state_.spectrum = spectrumVariant(window.spectrum);
+                    state_.spectrumReady = window.spectrum.ready;
+                    state_.samples = int(window.spectrum.samples);
+                    state_.peak = window.spectrum.peak;
+                    state_.peakValid = window.spectrum.peakValid;
+                    state_.peakAmplitude = window.spectrum.peakAmplitude;
+                    state_.measurementValid = window.valid;
+                    state_.displacement = window.displacement;
+                    state_.quality = window.quality;
+                    state_.inlierFraction = window.inlierFraction;
+                }
                 state_.overlay = {};
                 state_.message = "RAW 回放 · 可在此帧选择对象";
                 ++state_.displayRevision;
@@ -927,24 +1149,46 @@ void Engine::computeLoop() {
                 c.alpha = config.alpha;
                 c.realtime = false;
                 c.validate();
-                const auto output =
-                    command.path + "." + std::to_string(QDateTime::currentMSecsSinceEpoch()) + ".vrv";
-                AtomicFile resultFile(output);
+                const auto output = command.path + "." + std::to_string(QDateTime::currentMSecsSinceEpoch()) +
+                    "-" + QUuid::createUuid().toString(QUuid::Id128).left(8).toStdString() + ".vrv";
+                AtomicFile resultFile(output,true);
+                AtomicFile manifest(output + ".json",true);
+                std::unique_ptr<AtomicFile> trace;
+                if (!config.areaMode) {
+                    trace = std::make_unique<AtomicFile>(output + ".csv",true);
+                    const auto header = traceHeader();
+                    trace->write(header.constData(),size_t(header.size()));
+                }
                 OfflineOptions offline;
+                offline.cancelled = [&] { return stopping_.load() || offlineCancel_.load(); };
+                offline.progress = [&](const char *stage, uint64_t done, uint64_t total) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    state_.offlineStage = QString::fromLatin1(stage);
+                    state_.offlineProgress = double(done)/(total ? total : command.count);
+                };
                 offline.scratchDirectory = options_.storage;
+                TraceOverview overview(trace ? command.count : 0);
                 Spectrum offlineSpectrum(reader.fps());
                 uint64_t count = 0, sourceIndex = 0;
-                processOffline(
+                const auto report = processOffline(
                     c, options_.shader, offline,
                     [&](Frame &f) {
                         if (stopping_ || offlineCancel_)
                             throw std::runtime_error("离线分析已取消；原始录像保留");
                         // Validate skipped prefix and suffix too, including CRC and END, before emit.
-                        while (reader.read(f)) {
+                        while (reader.readSelected(f,command.index,command.count)) {
                             if (stopping_ || offlineCancel_) throw std::runtime_error("离线分析已取消；原始录像保留");
                             const auto index=sourceIndex++;
                             if (index<command.index || index-command.index>=command.count) continue;
-                            if (!config.areaMode) offlineSpectrum.append(signal.measure(f), f.timestamp);
+                            if (trace) {
+                                const auto sample = signal.evaluate(f);
+                                overview.append(count,sample);
+                                if (sample.valid) offlineSpectrum.append(sample.displacement, f.timestamp);
+                                else offlineSpectrum.reset(reader.fps());
+                                const auto row = traceRow(f.sequence, f.timestamp, sample.displacement,
+                                                          sample.quality, sample.valid, config.mmPerPixel, sample.inlierFraction);
+                                trace->write(row.constData(), size_t(row.size()));
+                            }
                             ++count;
                             return true;
                         }
@@ -975,12 +1219,58 @@ void Engine::computeLoop() {
                         state_.message = "离线重建中 · 原始文件保留";
                         ++state_.displayRevision;
                     });
-                resultFile.publish();
+                if (offline.cancelled()) throw std::runtime_error("离线分析已取消");
+                QJsonObject metadata{
+                    {"version",1}, {"source",QFileInfo(QString::fromStdString(command.path)).fileName()},
+                    {"roi",QJsonArray{int(c.x),int(c.y),int(c.width),int(c.height)}},
+                    {"firstFrame",QString::number(command.index)}, {"frames",QString::number(command.count)},
+                    {"referenceSequence",QString::number(selectedFrame && !config.areaMode ? selectedFrame->sequence : reference->sequence)},
+                    {"fpsNumerator",int(reader.fpsNum)}, {"fpsDenominator",int(reader.fpsDen)},
+                    {"lowHz",c.low}, {"highHz",c.high}, {"phaseGain",c.alpha}, {"filter","zero-phase"},
+                    {"edgeMeasurement",bool(trace)}, {"edgeThreshold",config.focus},
+                    {"fftSize",256}, {"fftWindow","Hann"}, {"mmPerPixel",config.mmPerPixel},
+                    {"referenceEdge",config.hasReferenceEdge},
+                    {"scaleA",QJsonArray{config.scaleA.x(),config.scaleA.y()}},
+                    {"scaleB",QJsonArray{config.scaleB.x(),config.scaleB.y()}},
+                    {"resampled",report.resampled}, {"effectiveFps",report.effectiveFps},
+                    {"maxJitterPercent",report.maxJitterPercent}
+                };
+                if (reader.firstSkippedBreakIndex() != UINT64_MAX)
+                    metadata["firstBreakOutsideSelection"] = QString::number(reader.firstSkippedBreakIndex());
+                if (trace) {
+                    metadata["traceOverview"] = overview.json();
+                    metadata["measurementPoints"] = int(signal.points().size());
+                    QJsonArray points;
+                    for (const auto &point : signal.points()) points.append(QJsonArray{int(point.x),int(point.y)});
+                    metadata["targetPixels"] = points;
+                    if (config.hasReferenceEdge && signal.background()) {
+                        QJsonArray points;
+                        for (const auto &point : signal.background()->points()) points.append(QJsonArray{int(point.x),int(point.y)});
+                        metadata["referencePixels"] = points;
+                    }
+                    if (config.hasReferenceEdge)
+                        metadata["referenceEdgePoint"] = QJsonArray{config.referenceEdgePoint.x(), config.referenceEdgePoint.y()};
+                }
+                writeJson(manifest,metadata);
+                // The VRV is the library entry. Publish it last so no partial
+                // combination of the video, measurement and metadata is listed.
+                manifest.publish();
+                bool tracePublished = false;
+                try {
+                    if (trace) { trace->publish(); tracePublished = true; }
+                    resultFile.publish();
+                } catch (...) {
+                    QFile::remove(QString::fromStdString(output+".json"));
+                    if (tracePublished) QFile::remove(QString::fromStdString(output+".csv"));
+                    throw;
+                }
                 auto result = offlineSpectrum.result(c.low, c.high);
                 std::lock_guard<std::mutex> l(mutex_);
                 state_.spectrum = spectrumVariant(result);
                 state_.samples = result.samples;
                 state_.peak = result.peak;
+                state_.peakAmplitude = result.peakAmplitude;
+                state_.peakValid = result.peakValid;
                 state_.spectrumReady = result.ready;
                 state_.offlineBusy = false;
                 state_.offlineOutput = QString::fromStdString(output);
@@ -991,8 +1281,6 @@ void Engine::computeLoop() {
             if (!frame)
                 continue;
             QImage image = frameImage(*frame), overlay, inset;
-            SpectrumResult result;
-            double displacement = 0;
             if (config.tool == "focus" || config.tool == "direct") {
                 overlay = focusPeaking.render(*frame, config.focus);
             } else if (config.tool == "magnify") {
@@ -1024,21 +1312,22 @@ void Engine::computeLoop() {
                 }
                 // Raw frame identity is retained everywhere else. The processor gets
                 // a contiguous index after explicit integer rate decimation.
-                Frame input = *frame;
-                input.sequence = processingSequence++;
-                auto pixels = motion->process(input);
+                auto pixels = motion->process(*frame, processingSequence++);
                 inset = amplifiedImage(config.roi.width(), config.roi.height(), pixels);
-                if (!config.areaMode) {
-                    displacement = signal.measure(*frame);
-                    spectrum.append(displacement, frame->timestamp);
-                    result = spectrum.result(config.low, config.high);
+                if (!config.areaMode && motionOverlay.isNull()) {
+                    motionOverlay = QImage(frame->width, frame->height, QImage::Format_ARGB32_Premultiplied);
+                    motionOverlay.fill(Qt::transparent);
+                    QPainter painter(&motionOverlay);
+                    painter.setPen(QPen(QColor("#ff453a"), 3));
+                    for (const auto &point : signal.points())
+                        painter.drawPoint(point.x, point.y);
+                    if (signal.background()) {
+                        painter.setPen(QPen(QColor("#37cc8b"), 3));
+                        for (const auto &point : signal.background()->points())
+                            painter.drawPoint(point.x, point.y);
+                    }
                 }
-                overlay = QImage(frame->width, frame->height, QImage::Format_ARGB32_Premultiplied);
-                overlay.fill(Qt::transparent);
-                QPainter painter(&overlay);
-                painter.setPen(QPen(QColor("#ff453a"), 3));
-                if (!config.areaMode) for (const auto &point : signal.points())
-                    painter.drawPoint(point.x, point.y);
+                overlay = motionOverlay;
             }
             {
                 std::lock_guard<std::mutex> l(mutex_);
@@ -1049,14 +1338,11 @@ void Engine::computeLoop() {
                 state_.inset = inset;
                 state_.sequence = frame->sequence;
                 state_.timestamp = frame->timestamp;
-                state_.displacement = displacement;
                 if (config.tool == "magnify") {
-                    state_.spectrum = spectrumVariant(result);
-                    state_.samples = result.samples;
-                    state_.peak = result.peak;
-                    state_.spectrumReady = result.ready;
-                    state_.message =
-                        config.areaMode ? "本机区域运动放大 · 未选择测量边缘" : result.ready ? "本机实时测量 · 像素位移，未作物理标定" : "正在积累连续测量样本";
+                    if (config.areaMode) state_.message="本机区域运动放大";
+                    else if (!state_.measurementValid) state_.message="边缘拟合质量不足，已清空频谱窗口";
+                    else if (!state_.spectrumReady) state_.message="按源帧率积累连续位移样本";
+                    else state_.message=state_.peakValid ? "源帧率位移频谱" : "所选频带无显著主峰";
                 }
                 ++state_.displayRevision;
             }

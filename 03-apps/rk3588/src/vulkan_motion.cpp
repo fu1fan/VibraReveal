@@ -237,7 +237,7 @@ struct VulkanMotion::Impl {
     size_t phaseCount() const {
         size_t count=0; for(const auto& l:levels) count+=size_t(l.w)*l.h; return count;
     }
-    std::vector<float> process(const Frame& frame,uint32_t phaseMode=0,const std::vector<float>* phases=nullptr) {
+    std::vector<float> process(const Frame& frame,uint32_t phaseMode=0,const std::vector<float>* phases=nullptr, const uint64_t* processingSequence=nullptr) {
         if(failed) throw MotionError("SESSION_FAILED","Recreate processor after an error");
         if(config.analysisOnly) throw MotionError("INVALID_CONFIG","Analysis processor cannot process motion");
         if(phaseMode && config.realtime) throw MotionError("INVALID_CONFIG","Phase extraction/reconstruction requires offline configuration");
@@ -250,10 +250,11 @@ struct VulkanMotion::Impl {
            c.x>frame.width || c.y>frame.height || c.width>frame.width-c.x || c.height>frame.height-c.y ||
            uint64_t(frame.stride)<uint64_t(frame.width)*bpp || uint64_t(frame.stride)*frame.height>frame.data.size())
             throw MotionError("INVALID_FRAME","Invalid grayscale frame or ROI out of bounds");
+        const uint64_t sequence=processingSequence ? *processingSequence : frame.sequence;
         if(!fresh && phaseMode!=2) {
             if(frame.width!=sourceWidth || frame.height!=sourceHeight || frame.bits!=sourceBits || frame.stride!=sourceStride)
                 throw MotionError("FORMAT_CHANGED","Capture format changed during session");
-            if(lastSequence==UINT64_MAX || frame.sequence!=lastSequence+1)
+            if(lastSequence==UINT64_MAX || sequence!=lastSequence+1)
                 throw MotionError("FRAME_DROPPED","Nonconsecutive processing frame sequence");
             if(frame.timestamp<=lastTimestamp || std::abs(double(frame.timestamp-lastTimestamp)*c.fps/1e9-1)>0.2)
                 throw MotionError("TIMESTAMP_GAP","Frame interval differs from configured FPS by more than 20%");
@@ -309,7 +310,7 @@ struct VulkanMotion::Impl {
         } else output.assign(mapped+current,mapped+current+size_t(c.width)*c.height);
         double elapsed=std::chrono::duration<double>(Clock::now()-start).count();
         if(c.realtime && elapsed>1/c.fps) throw MotionError("PROCESSING_DEADLINE_EXCEEDED","ROI upload + Vulkan + readback exceeded frame budget; seconds="+std::to_string(elapsed));
-        fresh=false; lastSequence=frame.sequence; lastTimestamp=frame.timestamp;
+        fresh=false; lastSequence=sequence; lastTimestamp=frame.timestamp;
         sourceWidth=frame.width; sourceHeight=frame.height; sourceBits=frame.bits; sourceStride=frame.stride;
         return output;
     }
@@ -325,6 +326,9 @@ std::vector<float> VulkanMotion::reconstruct(const Frame& frame,const std::vecto
 }
 EdgeResult VulkanMotion::analyze(const Frame& f,const EdgeConfig& e,const std::vector<uint8_t>& mask) {
     try { return impl->analyze(f,e,mask); } catch(...) { impl->failed=true; throw; }
+}
+std::vector<float> VulkanMotion::process(const Frame& frame,uint64_t processingSequence) {
+    try { return impl->process(frame,0,nullptr,&processingSequence); } catch(...) { impl->failed=true; throw; }
 }
 const std::string& VulkanMotion::deviceName() const { return impl->name; }
 std::vector<float> VulkanMotion::process(const Frame& f) {

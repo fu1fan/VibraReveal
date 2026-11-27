@@ -4,6 +4,24 @@ import QtQuick.Layouts 1.15
 import VibraReveal 1.0
 ApplicationWindow {
     id: window
+    property string picking: ""
+    property point scaleStart: Qt.point(0,0)
+    property point scaleEnd: Qt.point(0,0)
+    EventDialog { id: eventDialog }
+    RecoveryDialog { id: recoveryDialog }
+    Dialog {
+        id: scaleDialog; anchors.centerIn: parent; width: 420; modal: true; title: "标尺实际长度"
+        Column {
+            spacing: 12
+            Label { text: "同一物面上的两点间距（mm）" }
+            TextField { id: knownLength; text: "10"; inputMethodHints: Qt.ImhFormattedNumbersOnly; validator: DoubleValidator { bottom: 0.000001; locale: "C" } }
+            Row { spacing: 8
+                TouchButton { text: "取消"; onClicked: scaleDialog.close() }
+                TouchButton { text: "保存标定"; primary: true; enabled: knownLength.acceptableInput
+                    onClicked: { backend.scale(scaleStart.x,scaleStart.y,scaleEnd.x,scaleEnd.y,Number(knownLength.text)); scaleDialog.close() } }
+            }
+        }
+    }
     objectName: "mainWindow"
     visible: true
     width: 1024; height: 600
@@ -23,6 +41,7 @@ ApplicationWindow {
     property string deleteName: ""
     property real deleteBytes: 0
     property point exposurePoint: Qt.point(0,0)
+    property bool showResults: false
     property bool rangePanel: false
     property bool selectionPan: false
     property var panelPositions: ({})
@@ -39,9 +58,10 @@ ApplicationWindow {
     Connections {
         target: backend
         function onChanged() {
+            if (s.tool !== "select") picking = ""
             if (s.tool !== "select" || !s.native) selectionPan = false
             if (!s.exposureEditable) exposureTimer.stop()
-            if(closingAfterSave && !recording && !s.offlineBusy && !s.streamBusy) {
+            if(closingAfterSave && !recording && !s.offlineBusy && !s.streamBusy && !s.recoveryBusy) {
                 closingAfterSave = false
                 Qt.callLater(function() { window.close() })
             }
@@ -72,7 +92,11 @@ ApplicationWindow {
         onReleased: {
             selectionBox.visible = false
             var end = camera.toSource(mouse.x,mouse.y)
-            if (s.tool === "select" && !selectionPan) {
+            if (s.tool === "select" && picking.length) {
+                if (picking === "reference") { backend.referenceEdge(end.x,end.y); picking="" }
+                else if (picking === "scaleA") { scaleStart=end; picking="scaleB" }
+                else { scaleEnd=end; picking=""; scaleDialog.open() }
+            } else if (s.tool === "select" && !selectionPan) {
                 if (s.step === 2) backend.selectEdge(end.x,end.y)
                 else backend.selectObject(sourceStart.x,sourceStart.y,end.x-sourceStart.x,end.y-sourceStart.y,Math.abs(mouse.x-startPoint.x)+Math.abs(mouse.y-startPoint.y)<12)
             } else if (s.exposureEditable && !exposureAdjusted && Math.abs(mouse.x-startPoint.x)+Math.abs(mouse.y-startPoint.y)<12) {
@@ -224,7 +248,7 @@ ApplicationWindow {
         Loader {
             id: panelLoader
             onLoaded: { inspector.contentY=0; inspector.restorePosition() }
-            sourceComponent: s.mode === "direct" ? directPanel : s.tool === "focus" ? focusPanel : s.tool === "select" ? (frequencyPanel?bandPanel:selectionPanel) : s.tool === "magnify" ? (frequencyPanel?bandPanel:magnifyPanel) : s.tool === "record" ? recordingPanel : s.tool === "settings" ? settingsPanel : (s.tool === "replay" || s.tool === "offline") ? (frequencyPanel?bandPanel:rangePanel?analysisRangePanel:offlinePanel) : null
+            sourceComponent: s.mode === "direct" ? directPanel : s.tool === "focus" ? focusPanel : s.tool === "select" ? (frequencyPanel?bandPanel:selectionPanel) : s.tool === "magnify" ? (frequencyPanel?bandPanel:magnifyPanel) : s.tool === "record" ? recordingPanel : s.tool === "settings" ? settingsPanel : s.tool === "result" ? resultPanel : (s.tool === "replay" || s.tool === "offline") ? (frequencyPanel?bandPanel:rangePanel?analysisRangePanel:offlinePanel) : null
         }
     }
     Connections {
@@ -265,16 +289,27 @@ ApplicationWindow {
             TouchButton { objectName: "selectionParameters"; width: parent.width; text: "放大参数 · 增益 "+Number(s.alpha).toFixed(0); enabled: !s.selectionBusy && !s.offlineBusy; onClicked: frequencyPanel = true }
             TouchButton { objectName: "magnifyRegion"; visible: s.step === 1; width: parent.width; primary: true; text: "放大整个区域"; enabled: s.objectReady && !s.selectionBusy; onClicked: backend.magnifyRegion() }
             TouchButton { objectName: "confirmSelection"; primary: s.step === 2; width: parent.width; text: s.step === 1 ? "选择边缘" : "完成选择"; enabled: !s.selectionBusy && (s.step === 1 ? s.objectReady && s.canChooseEdge : s.edgeReady); onClicked: s.step === 1 ? backend.confirmObject() : backend.confirmEdge() }
+            Column { width: parent.width; spacing: 4; visible: s.step===2 && s.edgeReady
+                Row { spacing: 6
+                    TouchButton { text: s.hasReferenceEdge?"移除参考边缘":"点选参考边缘"; onClicked: { if (s.hasReferenceEdge) backend.clearReferenceEdge(); else picking="reference" } }
+                    TouchButton { text: s.mmPerPixel>0?"清除标尺":"两点标定"; onClicked: { if(s.mmPerPixel>0) backend.clearScale(); else picking="scaleA" } }
+                }
+                Text { width: parent.width; wrapMode: Text.Wrap; visible: picking.length>0
+                    text: picking==="reference"?"点选与目标边缘平行的静止参考边缘":picking==="scaleA"?"点选标尺第一个端点":"点选标尺第二个端点" }
+                TouchButton { visible: picking.length>0; text: "取消点选"; onClicked: picking="" }
+            }
         }
     }
     Component {
         id: magnifyPanel
         Panel {
-            title: "实时运动放大"; subtitle: "RK3588 · 本机计算"; onClosed: backend.tool("preview")
+            title: "实时运动放大"; subtitle: "位移按源帧率测量 · 画面按处理帧率抽取"; onClosed: backend.tool("preview")
             Text { width: parent.width; text: s.motionEstimate; wrapMode: Text.Wrap; color: "#151a22"; font.pixelSize: 14 }
             Text { text: "相位增益 · "+Number(s.alpha).toFixed(0); color: "#151a22"; font.pixelSize: 16 }
             Slider { width: parent.width; height: 36; from: 0; to: 80; value: s.alpha; onPressedChanged: if(!pressed) setParams(value,s.low,s.high,s.processingFps,s.focus) }
             CheckBox { visible: !s.areaMode; text: "叠加频谱"; checked: showSpectrum; onToggled: showSpectrum = checked; font.pixelSize: 16; height: 44; palette.windowText: "#151a22" }
+            TouchButton { width: parent.width; text: recording?"停止 RAW 录制":s.eventArmed?"立即触发":"同时录制 RAW"; enabled: s.recordState !== "draining"; onClicked: recording?backend.stopRecording():backend.record() }
+            TouchButton { width: parent.width; visible: !recording; text: s.eventArmed?"取消等待 · 已缓存 "+s.preRollSeconds.toFixed(1)+" s":"设置事件录制"; onClicked: s.eventArmed?backend.disarmEvent():eventDialog.open() }
             CheckBox { text: "叠加局部放大"; checked: showInset; onToggled: showInset = checked; font.pixelSize: 16; height: 44; palette.windowText: "#151a22" }
             TouchButton { width: parent.width; glyph: "chevron-right"; iconAfter: true; text: "频段与帧率 · "+s.low+"–"+s.high+" Hz"; onClicked: frequencyPanel = true }
         }
@@ -301,12 +336,14 @@ ApplicationWindow {
             Text { width: parent.width; wrapMode: Text.Wrap; text: "Bitshuffle + LZ4 · 无损压缩"+(s.recordCompressed?" · 已写入节省 "+Number(s.recordSaving).toFixed(0)+"%":""); color: "#151a22"; font.pixelSize: 14 }
             title: s.recordState === "recording" ? "正在录制 RAW" : s.recordState === "draining" ? "正在完成写入" : s.recordState === "saved" ? "录制已保存" : s.recordState === "failed" ? "录制未完成" : "RAW 录制"
             subtitle: "本机 eMMC · DDR 缓冲上限 4 GiB"; onClosed: backend.tool("preview")
+            TouchButton { objectName: "recordAction"; glyph: s.recordState === "recording" ? "square" : "circle-dot"; width: parent.width; danger: s.recordState === "recording"; primary: !recording; text: s.recordState === "recording" ? "停止录制" : s.recordState === "draining" ? "等待剩余帧写入…" : s.eventArmed?"立即触发":"开始新录制"; enabled: s.recordState !== "draining" && s.ready && !s.streamBusy; onClicked: s.recordState === "recording" ? backend.stopRecording() : backend.record() }
             Text { text: "DDR · "+bytes(s.bufferBytes)+" / "+bytes(s.bufferBudget || 4294967296); color: "#151a22"; font.pixelSize: 16 }
             ProgressBar { width: parent.width; from: 0; to: Math.max(1,s.bufferBudget); value: s.bufferBytes; height: 8 }
             Text { text: "时长  "+clock(s.recordSeconds)+"     写入  "+bytes(s.writeRate)+"/s"; color: "#151a22"; font.pixelSize: 15 }
             Text { text: "已落盘  "+bytes(s.written); color: "#414e60"; font.pixelSize: 15 }
             Text { width: parent.width; wrapMode: Text.Wrap; text: s.recordReason || "按可用内存确定缓冲预算。余量不足时停止采集此录像，排空后才显示已保存。"; color: s.recordState === "failed" ? "#b12924" : "#414e60"; font.pixelSize: 15 }
-            TouchButton { objectName: "recordAction"; glyph: s.recordState === "recording" ? "square" : "circle-dot"; width: parent.width; danger: s.recordState === "recording"; primary: !recording; text: s.recordState === "recording" ? "停止录制" : s.recordState === "draining" ? "等待剩余帧写入…" : "开始新录制"; enabled: s.recordState !== "draining" && s.ready && !s.streamBusy; onClicked: s.recordState === "recording" ? backend.stopRecording() : backend.record() }
+            Text { width: parent.width; text: s.diskKnown?"磁盘可用 "+bytes(s.diskAvailable)+" · 按原始大小约 "+clock(s.remainingSeconds):"录像目录不可用，请检查存储"; color: "#414e60"; font.pixelSize: 15 }
+            TouchButton { width: parent.width; visible: !recording; text: s.eventArmed?"取消等待 · 已缓存 "+s.preRollSeconds.toFixed(1)+" s":"设置事件录制"; onClicked: s.eventArmed?backend.disarmEvent():eventDialog.open() }
             TouchButton { width: parent.width; visible: s.recordState === "saved" || s.recordState === "failed"; glyph: "folder-open"; text: "查看录制文件"; onClicked: backend.tool("files") }
         }
     }
@@ -344,6 +381,7 @@ ApplicationWindow {
             TouchButton { width: parent.width; text: "完成"; primary: true; onClicked: backend.tool("preview") }
         }
     }
+    Component { id: resultPanel; ResultPanel { sessionData: s; backendController: backend; onClosed: backend.tool("files") } }
     Component {
         id: offlinePanel
         Panel {
@@ -351,6 +389,9 @@ ApplicationWindow {
             title: s.tool === "offline" ? (s.offlineBusy?"正在离线分析":"离线分析结果") : "RAW 回放"; subtitle: s.fileName; onClosed: backend.tool("files")
             Text { width: parent.width; visible: s.motionEstimate.length > 0; text: s.motionEstimate; wrapMode: Text.Wrap; color: "#151a22"; font.pixelSize: 14 }
             Text { width: parent.width; text: s.message; wrapMode: Text.Wrap; color: "#414e60"; font.pixelSize: 15 }
+            ProgressBar { visible: s.offlineBusy; width: parent.width; value: s.offlineProgress }
+            Text { visible: s.offlineBusy; text: ({"preflight":"校验时间轴","extract":"提取相位","forward":"正向滤波","backward":"反向滤波","reconstruct":"重建帧"})[s.offlineStage] || "读取原片" }
+            TouchButton { objectName: "openFinishedResult"; visible: s.tool === "offline" && !s.offlineBusy && s.offlineOutput.length > 0; width: parent.width; text: "查看同步结果"; onClicked: backend.openResult(s.offlineOutput) }
             TouchButton { width: parent.width; text: s.tool === "offline" ? "返回 RAW 回放" : "在当前帧选择对象"; enabled: !s.offlineBusy && !s.playing && (s.tool === "offline" || s.replayReady); onClicked: s.tool === "offline" ? backend.seek(s.position) : backend.tool("select") }
             TouchButton { objectName: "offlineParameters"; width: parent.width; glyph: "chevron-right"; iconAfter: true; text: "放大参数 · 增益 "+Number(s.alpha).toFixed(0); enabled: !s.offlineBusy; onClicked: frequencyPanel = true }
             TouchButton { objectName: "analysisRangeButton"; width: parent.width; text: "分析区间 · "+Number(s.analysisStart).toFixed(2)+" s 起"; enabled: !s.offlineBusy; onClicked: rangePanel=true }
@@ -373,6 +414,9 @@ ApplicationWindow {
                 TouchButton { width: 92; text: "至末尾"; onClicked: backend.analysisRange(0) }
             }
             Text { width: parent.width; wrapMode: Text.Wrap; text: "全画面分析从当前回放帧开始；所选时长超过剩余录像时自动截到末尾。"; color: "#414e60"; font.pixelSize: 14 }
+            TouchButton { objectName: "timingInspection"; width: parent.width; enabled: !s.playing && !s.offlineBusy; text: backend.timing.busy ? "取消时间戳检查" : "检查区间时间戳"; onClicked: backend.timing.busy ? backend.cancelTiming() : backend.inspectTiming() }
+            Text { width: parent.width; wrapMode: Text.Wrap; visible: text.length>0; text: backend.timing.message || ""; color: "#26354a"; font.pixelSize: 14 }
+            TouchButton { objectName: "applyContinuousRange"; width: parent.width; visible: !!backend.timing.canApply; text: "使用最长连续区间"; onClicked: backend.useContinuousRange() }
             TouchButton { width: parent.width; primary: true; text: "完成"; onClicked: rangePanel=false }
         }
     }
@@ -381,7 +425,9 @@ ApplicationWindow {
         height: measureColumn.height+28; radius: 16; color: "#f7f8fa"
         visible: (s.tool === "magnify" || s.tool === "offline") && ((showSpectrum && !s.areaMode) || showInset)
         Column { id: measureColumn; x: 14; y: 14; width: parent.width-28; spacing: 6
-            Text { visible: showSpectrum && !s.areaMode; text: s.spectrumReady ? "主峰  "+Number(s.peak).toFixed(2)+" Hz" : (s.tool === "offline" && !s.offlineBusy ? "样本不足  " : "频谱采集中  ")+s.samples+" / 256"; color: "#151a22"; font.pixelSize: 18 }
+            Text { visible: showSpectrum && !s.areaMode; text: s.spectrumReady ? (s.peakValid ? "主峰  "+Number(s.peak).toFixed(2)+" Hz" : "频带内无显著主峰") : (s.tool === "offline" && !s.offlineBusy ? "样本不足  " : "频谱采集中  ")+s.samples+" / 256"; color: "#151a22"; font.pixelSize: 18 }
+            Text { visible: s.tool==="magnify" && !s.areaMode; width: parent.width; wrapMode: Text.Wrap; color: "#414e60"
+                text: !s.measurementValid?"边缘信号不足":(s.hasReferenceEdge?"相对位移 ":"法向位移 ")+Number(s.displacement).toFixed(3)+" px"+(s.mmPerPixel>0?" · "+Number(s.displacement*s.mmPerPixel).toFixed(3)+" mm":"")+" · 拟合 "+Math.round(100*s.quality)+"% · 有效点 "+Math.round(100*s.inlierFraction)+"%" }
             FrameView { visible: showSpectrum && !s.areaMode; width: parent.width; height: 110; channel: 2; controller: backend }
             Text { visible: showInset; text: "局部放大 · 相位增益 "+s.alpha; color: "#414e60"; font.pixelSize: 14 }
             FrameView { visible: showInset; width: parent.width; height: 86; channel: 1; controller: backend }
@@ -389,13 +435,16 @@ ApplicationWindow {
     }
     Rectangle {
         id: filesPanel; objectName: "filesPanel"; x: 18; y: 86; width: parent.width-36; height: Math.max(1,dock.y-12-y); radius: 18; color: "#f7f8fa"; visible: s.tool === "files"
-        Text { x: 20; y: 18; text: "录制文件 · "+backend.files.length; color: "#151a22"; font.pixelSize: 22 }
+        Text { x: 20; y: 18; text: showResults ? "分析结果 · "+backend.results.length : "录制文件 · "+backend.files.length; color: "#151a22"; font.pixelSize: 22 }
         TouchButton { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 10; text: "返回预览"; onClicked: backend.tool("preview") }
+        TouchButton { x: 450; y: 10; text: "异常文件"; onClicked: recoveryDialog.open() }
+        TouchButton { x: 175; y: 10; text: showResults ? "显示 RAW" : "分析结果"; onClicked: showResults = !showResults }
         Text { x: 20; y: 50; width: parent.width-200; text: s.fileMessage.length ? s.fileMessage : "保存在本机 · 支持回放、分析和删除"; elide: Text.ElideMiddle; color: "#414e60"; font.pixelSize: 14 }
-        ListView { id: fileList; objectName: "fileList"; x: 20; y: 78; width: parent.width-40; height: parent.height-96; clip: true; model: backend.files; spacing: 8
+        ListView { id: fileList; objectName: "fileList"; x: 20; y: 78; width: parent.width-40; height: parent.height-96; clip: true; visible: !showResults; model: backend.files; spacing: 8
             delegate: Rectangle { width: fileList.width; height: 86; radius: 12; color: "#e9edf2"
                 Column { x: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 7; width: parent.width-320
                     Text { text: modelData.name; color: "#151a22"; font.pixelSize: 16; width: parent.width; elide: Text.ElideMiddle }
+                    Text { visible: !!modelData.stopReason && modelData.stopReason !== "手动停止"; text: modelData.stopReason || ""; width: parent.width; elide: Text.ElideRight; color: "#873d15"; font.pixelSize: 13 }
                     Text { text: clock(modelData.duration)+" · "+bytes(modelData.bytes)+(modelData.compressed?" · 无损压缩":" · 原始帧")+(modelData.synthetic?" · 合成源":""); color: "#414e60"; font.pixelSize: 14 }
                 }
                 Row { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 10
@@ -405,21 +454,43 @@ ApplicationWindow {
             }
             Text { anchors.centerIn: parent; visible: fileList.count === 0; text: "尚无已完成的 RAW 录像"; color: "#414e60"; font.pixelSize: 18 }
         }
+        ListView {
+            x: fileList.x; y: fileList.y; width: fileList.width; height: fileList.height
+            visible: showResults; clip: true; model: backend.results; spacing: 8
+            delegate: Rectangle {
+                width: parent.width; height: 82; radius: 12; color: "#e9edf2"
+                Column {
+                    x: 14; anchors.verticalCenter: parent.verticalCenter; width: parent.width-200
+                    Text { width: parent.width; elide: Text.ElideMiddle; text: modelData.name; font.pixelSize: 16 }
+                    Text { width: parent.width; elide: Text.ElideRight; text: bytes(modelData.bytes)+" · "+(modelData.sourceExists ? modelData.source : "源 RAW 已移除")+(modelData.legacy ? " · 历史结果" : ""); color: "#414e60" }
+                }
+                TouchButton { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; enabled: modelData.sourceExists; text: "同步回放"; onClicked: backend.openResult(modelData.path) }
+            }
+            Text { anchors.centerIn: parent; visible: backend.results.length === 0; text: "尚无已完成的分析结果" }
+        }
     }
     Rectangle {
         id: dock; objectName: "toolDock"; anchors.bottom: parent.bottom; anchors.bottomMargin: 18; anchors.horizontalCenter: parent.horizontalCenter
         height: 82; width: 596; radius: 20; color: "#f7f8fa"
-        visible: s.mode === "local" && s.tool !== "replay" && s.tool !== "offline"
+        visible: s.mode === "local" && s.tool !== "replay" && s.tool !== "offline" && s.tool !== "result"
         Row { anchors.centerIn: parent; spacing: 6
             Repeater { model: [{name:"对焦辅助",tool:"focus",glyph:"focus"},{name:"对象选择",tool:"select",glyph:"scan"},{name:"实时放大",tool:"magnify",glyph:"activity"},{name:"RAW 录制",tool:"record",glyph:"circle-dot"},{name:"录制文件",tool:"files",glyph:"folder-open"}]
-                TouchButton { objectName: "tool_"+modelData.tool; glyph: modelData.glyph; iconAbove: true; glyphTone: danger ? "light" : modelData.tool === "record" ? "record" : checked ? "accent" : "dark"; text: modelData.name; width: 110; height: 66; checked: s.tool === modelData.tool; danger: modelData.tool === "record" && s.recordState === "recording"; onClicked: { frequencyPanel = false; backend.tool(modelData.tool) } }
+                TouchButton { objectName: "tool_"+modelData.tool; glyph: modelData.glyph; iconAbove: true; glyphTone: danger ? "light" : modelData.tool === "record" ? "record" : checked ? "accent" : "dark"; text: modelData.name; width: 110; height: 66; checked: s.tool === modelData.tool; danger: modelData.tool === "record" && s.recordState === "recording"; onClicked: {
+                    frequencyPanel = false
+                    if (modelData.tool === "record" && s.tool === "magnify") {
+                        if (s.recordState === "recording") backend.stopRecording()
+                        else if (s.recordState !== "draining") backend.record()
+                    } else backend.tool(modelData.tool)
+                } }
             }
         }
     }
     Rectangle {
-        id: playbackBar; objectName: "playbackBar"; anchors.bottom: parent.bottom; anchors.bottomMargin: 18; x: 18; width: parent.width-36; height: 66; radius: 15; color: "#f7f8fa"; visible: s.tool === "replay" || s.tool === "offline"
+        id: playbackBar; objectName: "playbackBar"; anchors.bottom: parent.bottom; anchors.bottomMargin: 18; x: 18; width: parent.width-36; height: 66; radius: 15; color: "#f7f8fa"; visible: s.tool === "replay" || s.tool === "offline" || s.tool === "result"
         RowLayout { anchors.fill: parent; anchors.margins: 8; spacing: 12
-            TouchButton { glyph: s.playing ? "pause" : "play"; text: s.playing?"暂停":"播放"; enabled: !s.offlineBusy; onClicked: backend.playPause() }
+            TouchButton { glyph: s.playing ? "pause" : "play"; text: s.playing?"暂停":"播放"; enabled: !s.offlineBusy && (s.tool !== "offline" || s.offlineOutput.length > 0); onClicked: backend.playPause() }
+            TouchButton { visible: s.tool !== "offline"; text: "−1帧"; enabled: !s.playing; onClicked: backend.stepFrame(-1) }
+            TouchButton { visible: s.tool !== "offline"; text: "+1帧"; enabled: !s.playing; onClicked: backend.stepFrame(1) }
             Text { text: clock(s.position); color: "#151a22"; font.pixelSize: 16 }
             Slider { Layout.fillWidth: true; from: 0; to: s.fileDuration; value: s.position; enabled: !s.offlineBusy; onPressedChanged: if(!pressed) backend.seek(value) }
             Text { text: clock(s.fileDuration); color: "#414e60"; font.pixelSize: 16 }

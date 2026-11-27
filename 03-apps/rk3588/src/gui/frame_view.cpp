@@ -86,7 +86,12 @@ void FrameView::paint(QPainter *p) {
         QFont font = p->font();
         font.setPixelSize(13);
         p->setFont(font);
-        p->drawText(QRectF(0, 0, width(), 20), "位移幅值 / px");
+        const auto state = controller_->state();
+        const double scale = state[state["tool"].toString()=="result" ? "resultScale" : "mmPerPixel"].toDouble();
+        const QString unit = scale > 0 ? "mm" : "px";
+        const double spacing = data.size()>1 ? data[1].toMap()["frequency"].toDouble() : 0;
+        p->drawText(QRectF(0, 0, width(), 20), "位移幅值 / "+unit+
+                    (spacing>0 ? QString(" · Δf %1 Hz").arg(spacing,0,'g',3) : QString()));
         QRectF plot(36, 25, std::max(1., width() - 45), std::max(1., height() - 49));
         p->setPen(QColor("#a7b2c0"));
         p->drawLine(plot.bottomLeft(), plot.bottomRight());
@@ -118,7 +123,7 @@ void FrameView::paint(QPainter *p) {
         p->setPen(QPen(QColor("#075ac5"), 2));
         p->drawPath(path);
         p->setPen(QColor("#414e60"));
-        p->drawText(QRectF(0, plot.y() - 6, 32, 20), Qt::AlignRight, QString::number(max, 'g', 2));
+        p->drawText(QRectF(0, plot.y() - 6, 32, 20), Qt::AlignRight, QString::number(max*(scale>0?scale:1.), 'g', 2));
         p->drawText(QRectF(plot.x(), plot.bottom() + 3, 30, 20), "0");
         p->drawText(QRectF(plot.right() - 60, plot.bottom() + 3, 60, 20), Qt::AlignRight,
                     QString::number(frequency, 'g', 3) + " Hz");
@@ -139,10 +144,23 @@ void FrameView::paint(QPainter *p) {
             p->drawImage(r, overlay);
         const auto state = controller_->state();
         const auto tool = state["tool"].toString();
-        if (state["mode"].toString() == "local" && (state["edgeReady"].toBool() || state["regionReady"].toBool()) &&
-            (tool == "select" || tool == "preview" || tool == "magnify" ||
-             tool == "replay" || tool == "offline")) {
-            const QRect roi = state["roi"].toRect();
+        if (tool == "select" && state["mmPerPixel"].toDouble()>0) {
+            const auto a=state["scaleA"].toPointF(), b=state["scaleB"].toPointF();
+            const QPointF first=toView(a.x(),a.y()), second=toView(b.x(),b.y());
+            p->save();
+            p->setClipRect(r.intersected(boundingRect()));
+            p->setPen(QPen(QColor("#ffd046"),2));
+            p->drawLine(first,second);
+            p->drawEllipse(first,4,4);
+            p->drawEllipse(second,4,4);
+            p->restore();
+        }
+        const bool result = tool == "result";
+        const QRect roi = state[result ? "resultRoi" : "roi"].toRect();
+        const bool selected = (state["edgeReady"].toBool() || state["regionReady"].toBool()) &&
+                              (tool == "select" || tool == "preview" || tool == "magnify" ||
+                               tool == "replay" || tool == "offline");
+        if (state["mode"].toString() == "local" && roi.isValid() && (result || selected)) {
             const QRectF box(toView(roi.x(), roi.y()),
                              toView(roi.x()+roi.width(), roi.y()+roi.height()));
             p->save();
