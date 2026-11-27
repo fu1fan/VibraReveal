@@ -1,0 +1,6 @@
+stopped process in pidfile '/run/vr-usb-stream-daemon.pid' (pid 27394)
+9ad3065fdf434ee2f686492d6376b3d6ddc3e896e95dde3027c95c3233612a2e  /usr/local/bin/vr-stream
+92fd734078deaa128e874ae591219e5d26c9762cd0157449940d1639eed587b8  /usr/local/sbin/vr-usb-stream
+5a47c15b643ceef407b04910ec1963d8a0634d1408fe2e87607fdbad30e79ded  /usr/local/sbin/vr-usb-stream-daemon
+1abab54c9b8f59317437581d0cd380791bdfd0eda907209eed566e8a5dc20f09  /etc/init.d/S91vrstream
+Linux elf2-buildroot 5.10.209 #1 SMP Sat Oct 31 06:57:11 UTC 2026 aarch64 GNU/Linux

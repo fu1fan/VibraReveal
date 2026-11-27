@@ -1,0 +1,104 @@
+Building for production...
+[Constructing description]
+[Planning deferred tasks]
+[39 / 106]
+[40 / 102] VibraRevealBackend
+[42 / 103] VibraRevealBackend
+[53 / 109] VibraRevealTransport
+[55 / 110] VibraRevealBackendTests-product
+[58 / 116]
+[60 / 116]
+[61 / 116]
+[62 / 116] VibraRevealBackendTests-product
+[67 / 116] VibraRevealBackendTests-product
+[69 / 116] VibraRevealBackendTests-product
+[71 / 116] VibraRevealTransport
+[84 / 124] VibraRevealStudioCore
+[86 / 125] vr-receive-product
+[90 / 127] VibraRevealTransportTests-product
+[92 / 128] vr-receive-product
+[94 / 128] vr-receive-product
+[95 / 128] vr-receive-product
+[96 / 128] vibrareveal-product
+[98 / 128] vibrareveal-product
+[99 / 128] vibrareveal-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudioCore/MediaImporter.swift:13:31: warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+11 |                              progress:(Double)->Void = {_ in}) throws {
+12 |         let asset=AVURLAsset(url:source)
+13 |         guard let track=asset.tracks(withMediaType:.video).first else { throw BackendError.invalid("素材没有可解码视频轨道") }
+   |                               `- warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+14 |         let rate=Double(track.nominalFrameRate)
+15 |         guard rate.isFinite,rate>0,rate<=10000 else { throw BackendError.invalid("视频没有有效采样率") }
+
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudioCore/MediaImporter.swift:14:31: warning: 'nominalFrameRate' was deprecated in macOS 13.0: Use load(.nominalFrameRate) instead [#DeprecatedDeclaration]
+12 |         let asset=AVURLAsset(url:source)
+13 |         guard let track=asset.tracks(withMediaType:.video).first else { throw BackendError.invalid("素材没有可解码视频轨道") }
+14 |         let rate=Double(track.nominalFrameRate)
+   |                               `- warning: 'nominalFrameRate' was deprecated in macOS 13.0: Use load(.nominalFrameRate) instead [#DeprecatedDeclaration]
+15 |         guard rate.isFinite,rate>0,rate<=10000 else { throw BackendError.invalid("视频没有有效采样率") }
+16 |         let duration=CMTimeGetSeconds(asset.duration)
+
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudioCore/MediaImporter.swift:16:45: warning: 'duration' was deprecated in macOS 13.0: Use load(.duration) instead [#DeprecatedDeclaration]
+14 |         let rate=Double(track.nominalFrameRate)
+15 |         guard rate.isFinite,rate>0,rate<=10000 else { throw BackendError.invalid("视频没有有效采样率") }
+16 |         let duration=CMTimeGetSeconds(asset.duration)
+   |                                             `- warning: 'duration' was deprecated in macOS 13.0: Use load(.duration) instead [#DeprecatedDeclaration]
+17 |         let reader=try AVAssetReader(asset:asset)
+18 |         let output=AVAssetReaderTrackOutput(track:track,outputSettings:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[100 / 128] VibraRevealStudioCore
+[109 / 131] VibraRevealStudio-product
+[110 / 132] VibraRevealStudioCoreTests-product
+[113 / 135]
+[114 / 135] VibraRevealTransportTests-product
+[119 / 135] VibraRevealTransportTests-product
+[121 / 135] VibraRevealTransportTests-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Tests/VibraRevealStudioCoreTests/StudioCoreTests.swift:106:71: warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+104 |         try StudioExporter.movie(result:store,to:movie,token:CancellationToken())
+105 |         let asset=AVURLAsset(url:movie),reader=try AVAssetReader(asset:asset)
+106 |         let output=AVAssetReaderTrackOutput(track:try XCTUnwrap(asset.tracks(withMediaType:.video).first),outputSettings:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+    |                                                                       `- warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+107 |         reader.add(output);XCTAssertTrue(reader.startReading());var count=0
+108 |         while output.copyNextSampleBuffer() != nil { count += 1 }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[123 / 135] VibraRevealStudioCoreTests-product
+[128 / 135] VibraRevealStudioCoreTests-product
+[130 / 135] VibraRevealStudioCoreTests-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudio/CaptureModel.swift:105:56: warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+103 |                         let reader=try FrameReader(usbTimeout:15)
+104 |                         if intent.ready(){_=try manager.stop(captureID:id)}
+105 |                         await MainActor.run {guard let self,self.captureID==id else{return};self.info=reader.info;if !self.stopping {self.phase="monitoring";self.message="全幅 USB 监看 · 未录制时无录像落盘"}}
+    |                                                        `- warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+106 |                         while let frame=try reader.readNext() {
+107 |                             record.append(frame);processor.submit(frame);mailbox.offer(frame,reader.statistics)
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
+[132 / 135] VibraRevealStudio-product
+[134 / 135] VibraRevealStudio-product
+[135 / 135] VibraRevealStudio-product
+Build complete! (39.71秒)
+Test Suite 'Selected tests' started at 2026-11-04 17:57:12.067.
+Test Suite 'VibraRevealTransportTests.xctest' started at 2026-11-04 17:57:12.068.
+Test Suite 'VibraRevealTransportTests.xctest' passed at 2026-11-04 17:57:12.068.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 17:57:12.068.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'Selected tests' started at 2026-11-04 17:57:12.120.
+Test Suite 'VibraRevealStudioCoreTests.xctest' started at 2026-11-04 17:57:12.120.
+Test Suite 'LiveUSBTests' started at 2026-11-04 17:57:12.120.
+Test Case '-[VibraRevealStudioCoreTests.LiveUSBTests testPhysicalMonitorExposureIndependentRecordings]' started.
+Test Case '-[VibraRevealStudioCoreTests.LiveUSBTests testPhysicalMonitorExposureIndependentRecordings]' passed (15.293 seconds).
+Test Suite 'LiveUSBTests' passed at 2026-11-04 17:57:27.413.
+	 Executed 1 test, with 0 failures (0 unexpected) in 15.293 (15.293) seconds
+Test Suite 'VibraRevealStudioCoreTests.xctest' passed at 2026-11-04 17:57:27.413.
+	 Executed 1 test, with 0 failures (0 unexpected) in 15.293 (15.293) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 17:57:27.413.
+	 Executed 1 test, with 0 failures (0 unexpected) in 15.293 (15.294) seconds
+Test Suite 'Selected tests' started at 2026-11-04 17:57:27.498.
+Test Suite 'VibraRevealBackendTests.xctest' started at 2026-11-04 17:57:27.499.
+Test Suite 'VibraRevealBackendTests.xctest' passed at 2026-11-04 17:57:27.499.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 17:57:27.499.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds

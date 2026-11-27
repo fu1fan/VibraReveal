@@ -1,0 +1,4 @@
+5e9325e33126e1adcaefc770d1179d0045b75a0bd928ecd977c770ae3c4551ab  /usr/local/bin/vr-stream
+92fd734078deaa128e874ae591219e5d26c9762cd0157449940d1639eed587b8  /usr/local/sbin/vr-usb-stream
+5a47c15b643ceef407b04910ec1963d8a0634d1408fe2e87607fdbad30e79ded  /usr/local/sbin/vr-usb-stream-daemon
+1abab54c9b8f59317437581d0cd380791bdfd0eda907209eed566e8a5dc20f09  /etc/init.d/S91vrstream

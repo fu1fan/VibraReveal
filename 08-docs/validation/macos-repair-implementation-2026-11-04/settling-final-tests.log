@@ -1,0 +1,55 @@
+warning: /Users/fu1fan/Library/org.swift.swiftpm/configuration is not accessible or not writable, disabling user-level cache features.
+warning: /Users/fu1fan/Library/org.swift.swiftpm/security is not accessible or not writable, disabling user-level cache features.
+warning: /Users/fu1fan/Library/Caches/org.swift.swiftpm is not accessible or not writable, disabling user-level cache features.
+warning: 'macos': failed storing manifest for 'macos' in cache: attempt to write a readonly database
+warning: 'raw-codec': failed storing manifest for 'raw-codec' in cache: attempt to write a readonly database
+Building for production...
+[Using on-disk description]
+[2 / 5] VibraRevealBackend
+[3 / 6] VibraRevealBackend
+[15 / 18] vr-receive-product
+[17 / 19] VibraRevealStudioCoreTests-product
+[18 / 20] VibraRevealTransportTests-product
+[20 / 22] VibraRevealStudioCoreTests-product
+[23 / 25] vibrareveal-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudio/CaptureModel.swift:106:56: warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+104 |                         let reader=try FrameReader(usbTimeout:15)
+105 |                         if intent.ready(){_=try manager.stop(captureID:id)}
+106 |                         await MainActor.run {guard let self,self.captureID==id else{return};self.info=reader.info;if !self.stopping {self.phase="monitoring";self.message="全幅 USB 监看 · 未录制时无录像落盘"}}
+    |                                                        `- warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+107 |                         while let frame=try reader.readNext() {
+108 |                             record.append(frame);processor.submit(frame);mailbox.offer(frame,reader.statistics)
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
+[26 / 29] VibraRevealStudio-product
+[28 / 29] VibraRevealStudio-product
+[29 / 29] VibraRevealStudio-product
+Build complete! (6.94秒)
+Test Suite 'Selected tests' started at 2026-11-04 18:01:41.853.
+Test Suite 'VibraRevealTransportTests.xctest' started at 2026-11-04 18:01:41.853.
+Test Suite 'VibraRevealTransportTests.xctest' passed at 2026-11-04 18:01:41.853.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 18:01:41.853.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'Selected tests' started at 2026-11-04 18:01:41.915.
+Test Suite 'VibraRevealStudioCoreTests.xctest' started at 2026-11-04 18:01:41.916.
+Test Suite 'VibraRevealStudioCoreTests.xctest' passed at 2026-11-04 18:01:41.916.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 18:01:41.916.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'Selected tests' started at 2026-11-04 18:01:41.961.
+Test Suite 'VibraRevealBackendTests.xctest' started at 2026-11-04 18:01:41.962.
+Test Suite 'TimeResamplerTests' started at 2026-11-04 18:01:41.962.
+Test Case '-[VibraRevealBackendTests.TimeResamplerTests testDiscontinuitiesRejectAndResetInsteadOfBridgingMissingSamples]' started.
+Test Case '-[VibraRevealBackendTests.TimeResamplerTests testDiscontinuitiesRejectAndResetInsteadOfBridgingMissingSamples]' passed (0.003 seconds).
+Test Case '-[VibraRevealBackendTests.TimeResamplerTests testJitteredRAW10ResamplingPreservesSourceAndKnownSignal]' started.
+Test Case '-[VibraRevealBackendTests.TimeResamplerTests testJitteredRAW10ResamplingPreservesSourceAndKnownSignal]' passed (0.001 seconds).
+Test Case '-[VibraRevealBackendTests.TimeResamplerTests testSettlingBoundDependsOnBandAndExceedsPerformanceWarmup]' started.
+Test Case '-[VibraRevealBackendTests.TimeResamplerTests testSettlingBoundDependsOnBandAndExceedsPerformanceWarmup]' passed (0.000 seconds).
+Test Suite 'TimeResamplerTests' passed at 2026-11-04 18:01:41.966.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'VibraRevealBackendTests.xctest' passed at 2026-11-04 18:01:41.966.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 18:01:41.966.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+RAW10 8Hz resampling: amplitude error 0.012318%, phase error 0.00001039 rad, frames 600

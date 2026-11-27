@@ -1,0 +1,15 @@
+{
+  "analysisDropped" : 0,
+  "analysisProcessed" : 1739,
+  "analysisReady" : true,
+  "effectiveFPS" : 120.62209874757673,
+  "exposureReadback" : 200,
+  "hostLatencyMS" : 0.50903367809951305,
+  "recordings" : {
+    "finite.vri" : 120,
+    "manual.vri" : 100
+  },
+  "senderDropped" : 0,
+  "sequenceGaps" : 0,
+  "sourceFrames" : 1801
+}

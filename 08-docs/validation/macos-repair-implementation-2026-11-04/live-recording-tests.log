@@ -1,0 +1,67 @@
+warning: /Users/fu1fan/Library/org.swift.swiftpm/configuration is not accessible or not writable, disabling user-level cache features.
+warning: /Users/fu1fan/Library/org.swift.swiftpm/security is not accessible or not writable, disabling user-level cache features.
+warning: /Users/fu1fan/Library/Caches/org.swift.swiftpm is not accessible or not writable, disabling user-level cache features.
+warning: 'macos': failed storing manifest for 'macos' in cache: attempt to write a readonly database
+warning: 'raw-codec': failed storing manifest for 'raw-codec' in cache: attempt to write a readonly database
+Building for production...
+[Constructing description]
+[Planning deferred tasks]
+[8 / 15] VibraRevealTransportTests-product
+[10 / 22] VibraRevealStudioCoreTests-product
+[13 / 24] VibraRevealStudioCoreTests-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Tests/VibraRevealStudioCoreTests/StudioCoreTests.swift:106:71: warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+104 |         try StudioExporter.movie(result:store,to:movie,token:CancellationToken())
+105 |         let asset=AVURLAsset(url:movie),reader=try AVAssetReader(asset:asset)
+106 |         let output=AVAssetReaderTrackOutput(track:try XCTUnwrap(asset.tracks(withMediaType:.video).first),outputSettings:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+    |                                                                       `- warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+107 |         reader.add(output);XCTAssertTrue(reader.startReading());var count=0
+108 |         while output.copyNextSampleBuffer() != nil { count += 1 }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[17 / 23] VibraRevealStudioCoreTests-product
+[19 / 23] VibraRevealStudioCoreTests-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudio/CaptureModel.swift:105:56: warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+103 |                         let reader=try FrameReader(usbTimeout:15)
+104 |                         if intent.ready(){_=try manager.stop(captureID:id)}
+105 |                         await MainActor.run {guard let self,self.captureID==id else{return};self.info=reader.info;if !self.stopping {self.phase="monitoring";self.message="全幅 USB 监看 · 未录制时无录像落盘"}}
+    |                                                        `- warning: reference to captured var 'self' in concurrently-executing code; this is an error in the Swift 6 language mode [#SendableClosureCaptures]
+106 |                         while let frame=try reader.readNext() {
+107 |                             record.append(frame);processor.submit(frame);mailbox.offer(frame,reader.statistics)
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
+[19 / 22] VibraRevealStudio-product
+[21 / 22] VibraRevealStudio-product
+[22 / 22] VibraRevealStudio-product
+[26 / 26] VibraRevealBackendTests-product
+Build complete! (8.94秒)
+Test Suite 'Selected tests' started at 2026-11-04 17:53:20.810.
+Test Suite 'VibraRevealTransportTests.xctest' started at 2026-11-04 17:53:20.814.
+Test Suite 'VibraRevealTransportTests.xctest' passed at 2026-11-04 17:53:20.814.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 17:53:20.814.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.004) seconds
+Test Suite 'Selected tests' started at 2026-11-04 17:53:20.880.
+Test Suite 'VibraRevealStudioCoreTests.xctest' started at 2026-11-04 17:53:20.881.
+Test Suite 'LiveRecordingTests' started at 2026-11-04 17:53:20.881.
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testAllRawBitDepthsPreserveFullBytesIncludingPadding]' started.
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testAllRawBitDepthsPreserveFullBytesIncludingPadding]' passed (0.011 seconds).
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testExistingTargetsAndInvalidDiskPathRejectWithoutChangingFiles]' started.
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testExistingTargetsAndInvalidDiskPathRejectWithoutChangingFiles]' passed (0.004 seconds).
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testFiniteSubscriptionStopsWhileSourceContinuesThenSecondManualRecording]' started.
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testFiniteSubscriptionStopsWhileSourceContinuesThenSecondManualRecording]' passed (0.004 seconds).
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testSequenceGapAndAbortFailPartialThenAllowNewSubscription]' started.
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testSequenceGapAndAbortFailPartialThenAllowNewSubscription]' passed (0.003 seconds).
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testZeroFrameStopCompletesOnceWithLegalEmptyEnd]' started.
+Test Case '-[VibraRevealStudioCoreTests.LiveRecordingTests testZeroFrameStopCompletesOnceWithLegalEmptyEnd]' passed (0.002 seconds).
+Test Suite 'LiveRecordingTests' passed at 2026-11-04 17:53:20.906.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.024 (0.025) seconds
+Test Suite 'VibraRevealStudioCoreTests.xctest' passed at 2026-11-04 17:53:20.906.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.024 (0.025) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 17:53:20.906.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.024 (0.026) seconds
+Test Suite 'Selected tests' started at 2026-11-04 17:53:20.984.
+Test Suite 'VibraRevealBackendTests.xctest' started at 2026-11-04 17:53:20.985.
+Test Suite 'VibraRevealBackendTests.xctest' passed at 2026-11-04 17:53:20.985.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 17:53:20.985.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
