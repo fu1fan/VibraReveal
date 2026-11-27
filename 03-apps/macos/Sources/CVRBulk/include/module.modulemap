@@ -1,0 +1,5 @@
+module CVRBulk {
+    header "VRBulk.h"
+    header "VRManagement.h"
+    export *
+}

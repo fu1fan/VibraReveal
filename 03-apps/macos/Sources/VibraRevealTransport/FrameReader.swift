@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Darwin
 import zlib
 import CVRBulk
@@ -57,6 +58,7 @@ public struct FrameHeader {
 }
 
 public struct TransportStatistics: Codable {
+    public init() {}
     public var firstSequence: UInt64?
     public var lastSequence: UInt64?
     public var firstTimestampNS: UInt64?
@@ -179,7 +181,7 @@ public final class FrameReader {
     private let archive: Bool
     private var complete = false
     private var failed = false
-    private var previous: FrameHeader?
+    private(set) var previous: FrameHeader?
     private let started = ProcessInfo.processInfo.systemUptime
     private var packetSink: ((Data) throws -> Void)?
     private var finishSink: (() throws -> Void)?
@@ -196,7 +198,8 @@ public final class FrameReader {
         try self.init(read: { try connection.read($0) }, ack: { try connection.write($0) },
                       archive: false, maxFrameBytes: maxFrameBytes)
     }
-    public convenience init(archiveURL: URL, maxFrameBytes: Int = 256 * 1024 * 1024) throws {
+    public private(set) var archiveSHA256: String?
+    public convenience init(archiveURL: URL, maxFrameBytes: Int = 256 * 1024 * 1024, hashArchive: Bool = false) throws {
         let handle = try FileHandle(forReadingFrom: archiveURL)
         try self.init(read: { count in
             var data = Data()
@@ -206,8 +209,16 @@ public final class FrameReader {
             }
             return data
         }, ack: { _ in }, archive: true, maxFrameBytes: maxFrameBytes)
+        if hashArchive {
+            var digest = SHA256()
+            digest.update(data:hello)
+            packetSink = { digest.update(data:$0) }
+            finishSink = { [weak self] in
+                self?.archiveSHA256 = digest.finalize().map { String(format:"%02x",$0) }.joined()
+            }
+        }
     }
-    private init(read: @escaping (Int) throws -> Data, ack: @escaping (Data) throws -> Void,
+    init(read: @escaping (Int) throws -> Data, ack: @escaping (Data) throws -> Void,
                  archive: Bool, maxFrameBytes: Int) throws {
         readBytes=read; acknowledge=ack; self.maxFrameBytes=maxFrameBytes; self.archive=archive
         hello=try read(FrameHeader.size)
@@ -283,13 +294,25 @@ public final class FrameReader {
         statistics.senderQueueDropped=h.dropped; previous=h
         return InputFrame(data: data, width: h.width, height: h.height, bytesPerRow: h.stride,
                           format: h.bits == 8 ? .gray8 : .gray16LE(validBits: h.bits),
-                          sequence: h.sequence, timestamp: Double(h.timestampNS)/1e9)
+                          sequence: h.sequence, timestamp: Double(h.timestampNS)/1e9, captureTimestampNS: h.timestampNS)
     }
 
-    /// Store exact transport bytes. Failed transfers remain clearly marked .partial.
-    /// Archives preserve capture times, sequence gaps and resolution transitions.
-    public func record(to url: URL) throws {
+    /// Raw input always passes through lossless compression; compressed archives retain exact bytes.
+    /// Failed transfers remain clearly marked .partial.
+    public func record(to url: URL,
+                       onFrame: (InputFrame,TransportStatistics,Int)->Void = { _,_,_ in },
+                       onFinishing: @escaping ()->Void = {},
+                       onComplete: @escaping (ArchiveStatistics)->Void = { _ in }) throws {
         guard statistics.frames == 0, !complete else { throw TransportError.invalid("Recording must start before reading frames") }
+        if !info.compressedArchive {
+            let recorder = try BoundedArchiveRecorder(to: url, info: info)
+            finishSink = { onFinishing();onComplete(try recorder.finish()) }
+            defer { finishSink = nil }
+            do {
+                while let frame = try readNext() { try recorder.append(frame);onFrame(frame,statistics,recorder.queueBytes) }
+            } catch { recorder.cancel(); throw error }
+            return
+        }
         let partial = url.appendingPathExtension("partial")
         guard !FileManager.default.fileExists(atPath: url.path) else { throw TransportError.io("Output already exists") }
         let fd = Darwin.open(partial.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)

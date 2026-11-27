@@ -12,6 +12,30 @@
 #include <vector>
 
 using Clock=std::chrono::steady_clock;
+extern "C" int vr_usb_camera_present(void) {
+    libusb_context* context=nullptr;
+    if(libusb_init(&context)<0) return -1;
+    libusb_device** list=nullptr;
+    ssize_t count=libusb_get_device_list(context,&list);
+    int present=count<0 ? -1:0;
+    for(ssize_t i=0;i<count && present!=1;++i) {
+        libusb_device_descriptor d{};
+        if(libusb_get_device_descriptor(list[i],&d)<0 || d.idVendor!=0x2207 || d.idProduct!=0x0012) continue;
+        libusb_config_descriptor* config=nullptr;
+        if(libusb_get_active_config_descriptor(list[i],&config)<0) {present=-1;continue;}
+        for(unsigned j=0;j<config->bNumInterfaces;++j) {
+            const auto& group=config->interface[j];
+            for(int a=0;a<group.num_altsetting;++a) {
+                const auto& alt=group.altsetting[a];
+                if(alt.bInterfaceClass==0xff && alt.bInterfaceSubClass==0x56 && alt.bInterfaceProtocol==3) present=1;
+            }
+        }
+        libusb_free_config_descriptor(config);
+    }
+    if(list) libusb_free_device_list(list,1);
+    libusb_exit(context);
+    return present;
+}
 struct VRUSB {
     static constexpr size_t depth=16, chunk=256*1024;
     struct Slot {
@@ -92,7 +116,7 @@ struct VRUSB {
             libusb_free_device_list(list,1);
             if(!device) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        if(!device) throw std::runtime_error("VRI USB interface unavailable; start vr-usb-stream over Wi-Fi and unlock the Mac");
+        if(!device) throw std::runtime_error("VRI USB interface unavailable; check device connection, USB accessory permission, and device image service");
         result=libusb_claim_interface(device,interface);
         if(result<0) throw std::runtime_error(std::string("USB interface claim: ")+libusb_error_name(result));
         claimed=true;
