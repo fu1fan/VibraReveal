@@ -1,0 +1,2 @@
+0f0c5e3b3616705b42a9cec475cf1f0c70adcd914acb7a1105a2687c3a44aba8  /tmp/vr-capture-20261104/release-build/release/vr-receive
+563f0192528b9eefb6377d5732c8067ea19efd39f17451891fb0aec940e85ee2  /tmp/vr-capture-20261104/camera-reboot-600.vri

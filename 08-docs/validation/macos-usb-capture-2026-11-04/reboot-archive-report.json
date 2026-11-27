@@ -1,0 +1,29 @@
+{
+  "file": "/tmp/vr-capture-20261104/camera-reboot-600.vri",
+  "header": {
+    "width": 1280,
+    "height": 800,
+    "stride": 2560,
+    "bits": 10,
+    "fps": 120.0,
+    "flags": 8
+  },
+  "frames": 600,
+  "rawPayloadBytes": 1228800000,
+  "storedPayloadBytes": 123278952,
+  "fileBytes": 123327112,
+  "payloadSavings": 0.89967533203125,
+  "codecs": {
+    "1": 600
+  },
+  "hasEND": true,
+  "sequenceGaps": 0,
+  "firstSequence": 0,
+  "lastSequence": 599,
+  "measuredFPS": 120.62012032209398,
+  "intervalMs": {
+    "min": 8.221,
+    "max": 8.354,
+    "median": 8.29
+  }
+}

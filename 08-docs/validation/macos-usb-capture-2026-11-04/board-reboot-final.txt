@@ -1,0 +1,12 @@
+stopped process in pidfile '/run/vr-usb-stream-daemon.pid' (pid 875)
+Note: --set-subdev-fps is only for testing.
+Normally media-ctl is used to configure the video pipeline.
+ioctl: VIDIOC_SUBDEV_S_FRAME_INTERVAL (pad=0)
+	Frames per second: 120.000 (120000/1000)
+bulk_ready mount=/dev/ffs-vri requestBytes=262144 queue=32
+{"transport":"bulk","sent":600,"payloadBytes":1228800000,"queueDropped":0,"ringHighWater":1,"ringCapacity":32,"sourceFPS":120,"seconds":5.48082,"payloadMBps":224.2}
+ 3697 ?        00:00:00 vr-usb-stream-d
+ 4968 ?        00:00:00 vr-usb-stream
+ 4985 ?        00:00:00 vr-stream
+exposure: 800
+vertical_blanking: 110

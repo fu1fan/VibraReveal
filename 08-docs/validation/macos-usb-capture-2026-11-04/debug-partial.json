@@ -1,0 +1,29 @@
+{
+  "file": "/tmp/vr-capture-20261104/camera-3600.vri.partial",
+  "header": {
+    "width": 1280,
+    "height": 800,
+    "stride": 2560,
+    "bits": 10,
+    "fps": 120.0,
+    "flags": 8
+  },
+  "frames": 147,
+  "rawPayloadBytes": 301056000,
+  "storedPayloadBytes": 58208927,
+  "fileBytes": 58220767,
+  "payloadSavings": 0.8066508324032738,
+  "codecs": {
+    "1": 147
+  },
+  "hasEND": false,
+  "sequenceGaps": 0,
+  "firstSequence": 0,
+  "lastSequence": 146,
+  "measuredFPS": 120.62656411756298,
+  "intervalMs": {
+    "min": 8.195,
+    "max": 8.385,
+    "median": 8.29
+  }
+}
