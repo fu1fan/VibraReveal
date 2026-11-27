@@ -1,0 +1,12 @@
+[
+  {
+    "file": "exposure-800",
+    "firstFiveFrameMean10Bit": 586.289699609375,
+    "saturatedFraction": 0.2568939453125
+  },
+  {
+    "file": "exposure-100",
+    "firstFiveFrameMean10Bit": 155.813591015625,
+    "saturatedFraction": 0.0017173828125
+  }
+]

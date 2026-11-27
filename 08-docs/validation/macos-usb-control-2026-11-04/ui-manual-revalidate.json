@@ -1,0 +1,13 @@
+{
+  "firstSequence" : 0,
+  "firstTimestampNS" : 2862879088000,
+  "frames" : 4646,
+  "lastSequence" : 4645,
+  "lastTimestampNS" : 2901387768000,
+  "payloadBytes" : 9515008000,
+  "seconds" : 5.9267262916546315,
+  "senderQueueDropped" : 0,
+  "sequenceGaps" : 0,
+  "sourceFPS" : 120,
+  "syntheticTimestamps" : false
+}

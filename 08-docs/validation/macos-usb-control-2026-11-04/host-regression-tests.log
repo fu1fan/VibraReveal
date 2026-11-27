@@ -1,0 +1,163 @@
+Building for production...
+[Constructing description]
+[Planning deferred tasks]
+[1 / 1]
+[6 / 26] VibraRevealTransport
+[8 / 27] VibraRevealTransport
+[18 / 35] vibrareveal-product
+[23 / 39] vr-receive-product
+[25 / 39] vr-receive-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudioCore/MediaImporter.swift:13:31: warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+11 |                              progress:(Double)->Void = {_ in}) throws {
+12 |         let asset=AVURLAsset(url:source)
+13 |         guard let track=asset.tracks(withMediaType:.video).first else { throw BackendError.invalid("素材没有可解码视频轨道") }
+   |                               `- warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+14 |         let rate=Double(track.nominalFrameRate)
+15 |         guard rate.isFinite,rate>0,rate<=10000 else { throw BackendError.invalid("视频没有有效采样率") }
+
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudioCore/MediaImporter.swift:14:31: warning: 'nominalFrameRate' was deprecated in macOS 13.0: Use load(.nominalFrameRate) instead [#DeprecatedDeclaration]
+12 |         let asset=AVURLAsset(url:source)
+13 |         guard let track=asset.tracks(withMediaType:.video).first else { throw BackendError.invalid("素材没有可解码视频轨道") }
+14 |         let rate=Double(track.nominalFrameRate)
+   |                               `- warning: 'nominalFrameRate' was deprecated in macOS 13.0: Use load(.nominalFrameRate) instead [#DeprecatedDeclaration]
+15 |         guard rate.isFinite,rate>0,rate<=10000 else { throw BackendError.invalid("视频没有有效采样率") }
+16 |         let duration=CMTimeGetSeconds(asset.duration)
+
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudioCore/MediaImporter.swift:16:45: warning: 'duration' was deprecated in macOS 13.0: Use load(.duration) instead [#DeprecatedDeclaration]
+14 |         let rate=Double(track.nominalFrameRate)
+15 |         guard rate.isFinite,rate>0,rate<=10000 else { throw BackendError.invalid("视频没有有效采样率") }
+16 |         let duration=CMTimeGetSeconds(asset.duration)
+   |                                             `- warning: 'duration' was deprecated in macOS 13.0: Use load(.duration) instead [#DeprecatedDeclaration]
+17 |         let reader=try AVAssetReader(asset:asset)
+18 |         let output=AVAssetReaderTrackOutput(track:track,outputSettings:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[25 / 39] VibraRevealStudioCore
+[30 / 45] vibrareveal-product
+[34 / 47] vibrareveal-product
+[34 / 47] VibraRevealStudioCoreTests-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Tests/VibraRevealStudioCoreTests/StudioCoreTests.swift:106:71: warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+104 |         try StudioExporter.movie(result:store,to:movie,token:CancellationToken())
+105 |         let asset=AVURLAsset(url:movie),reader=try AVAssetReader(asset:asset)
+106 |         let output=AVAssetReaderTrackOutput(track:try XCTUnwrap(asset.tracks(withMediaType:.video).first),outputSettings:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+    |                                                                       `- warning: 'tracks(withMediaType:)' was deprecated in macOS 13.0: Use loadTracks(withMediaType:) instead [#DeprecatedDeclaration]
+107 |         reader.add(output);XCTAssertTrue(reader.startReading());var count=0
+108 |         while output.copyNextSampleBuffer() != nil { count += 1 }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[36 / 47] VibraRevealStudioCoreTests-product
+[36 / 47] VibraRevealTransportTests-product
+[41 / 47] VibraRevealTransportTests-product
+[43 / 47] VibraRevealTransportTests-product
+[47 / 49] VibraRevealStudioCoreTests-product
+[50 / 52] vibrareveal-product
+[53 / 55] vr-receive-product
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Sources/VibraRevealStudio/CaptureModel.swift:109:88: warning: 'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope [#ImplicitStrongCapture]
+105 |         timer=Timer(timeInterval:0.1,repeats:true){[weak self] _ in Task{@MainActor in self?.updatePreview()} }
+106 |         if let timer{RunLoop.main.add(timer,forMode:.common)}
+107 |         work=Task {
+    |                   |- note: 'self' implicitly strongly captured here
+    |                   `- note: add 'self' as a capture list item to silence
+108 |             do {
+109 |                 let completed=try await Task.detached(priority:.userInitiated) { [weak self] () -> (TransportStatistics,ArchiveStatistics,USBDeviceStatus?,String?) in
+    |                                                                                        |- warning: 'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope [#ImplicitStrongCapture]
+    |                                                                                        `- note: explicitly assign the capture list item to silence
+110 |                     _=try manager.arm(captureID:id,frames:limit)
+111 |                     do {
+
+[#ImplicitStrongCapture]: <https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture>
+[55 / 58] VibraRevealStudio-product
+[57 / 58] VibraRevealStudio-product
+[58 / 58] VibraRevealStudio-product
+Build complete! (30.13秒)
+Test Suite 'Selected tests' started at 2026-11-04 13:34:16.038.
+Test Suite 'VibraRevealTransportTests.xctest' started at 2026-11-04 13:34:16.039.
+Test Suite 'ArchiveTests' started at 2026-11-04 13:34:16.039.
+Test Case '-[VibraRevealTransportTests.ArchiveTests testBoundedRecorderRoundTrip]' started.
+Test Case '-[VibraRevealTransportTests.ArchiveTests testBoundedRecorderRoundTrip]' passed (0.003 seconds).
+Test Case '-[VibraRevealTransportTests.ArchiveTests testCancellationDiskFailureGapAndNoOverwriteKeepPartial]' started.
+Test Case '-[VibraRevealTransportTests.ArchiveTests testCancellationDiskFailureGapAndNoOverwriteKeepPartial]' passed (0.001 seconds).
+Test Case '-[VibraRevealTransportTests.ArchiveTests testIndexRejectsCorruptionOutsideSelectedFrameAndTruncation]' started.
+Test Case '-[VibraRevealTransportTests.ArchiveTests testIndexRejectsCorruptionOutsideSelectedFrameAndTruncation]' passed (0.002 seconds).
+Test Case '-[VibraRevealTransportTests.ArchiveTests testMixedCodecsAllBitsExactNanosecondsAndSparseRandomAccess]' started.
+Test Case '-[VibraRevealTransportTests.ArchiveTests testMixedCodecsAllBitsExactNanosecondsAndSparseRandomAccess]' passed (0.050 seconds).
+Test Case '-[VibraRevealTransportTests.ArchiveTests testReaderRecordRecompressesRawAndPublishesOnlyAfterEnd]' started.
+Test Case '-[VibraRevealTransportTests.ArchiveTests testReaderRecordRecompressesRawAndPublishesOnlyAfterEnd]' passed (0.002 seconds).
+Test Suite 'ArchiveTests' passed at 2026-11-04 13:34:16.097.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.058 (0.058) seconds
+Test Suite 'CaptureRecordingTests' started at 2026-11-04 13:34:16.097.
+Test Case '-[VibraRevealTransportTests.CaptureRecordingTests testPublishedRecordingSurvivesEndAcknowledgmentFailure]' started.
+Test Case '-[VibraRevealTransportTests.CaptureRecordingTests testPublishedRecordingSurvivesEndAcknowledgmentFailure]' passed (0.001 seconds).
+Test Case '-[VibraRevealTransportTests.CaptureRecordingTests testZeroFrameStopHasValidEndButIsNotPlayable]' started.
+Test Case '-[VibraRevealTransportTests.CaptureRecordingTests testZeroFrameStopHasValidEndButIsNotPlayable]' passed (0.001 seconds).
+Test Suite 'CaptureRecordingTests' passed at 2026-11-04 13:34:16.100.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'ManagementTests' started at 2026-11-04 13:34:16.100.
+Test Case '-[VibraRevealTransportTests.ManagementTests testExposureRangeAndStep]' started.
+Test Case '-[VibraRevealTransportTests.ManagementTests testExposureRangeAndStep]' passed (0.000 seconds).
+Test Case '-[VibraRevealTransportTests.ManagementTests testMismatchedReplyPoisonsWithoutFurtherWrites]' started.
+Test Case '-[VibraRevealTransportTests.ManagementTests testMismatchedReplyPoisonsWithoutFurtherWrites]' passed (0.000 seconds).
+Test Case '-[VibraRevealTransportTests.ManagementTests testNegotiatedWireRoundTripAndMalformedResponses]' started.
+Test Case '-[VibraRevealTransportTests.ManagementTests testNegotiatedWireRoundTripAndMalformedResponses]' passed (0.000 seconds).
+Test Case '-[VibraRevealTransportTests.ManagementTests testValidRejectionKeepsLaneAndSeparateBulkTransfers]' started.
+Test Case '-[VibraRevealTransportTests.ManagementTests testValidRejectionKeepsLaneAndSeparateBulkTransfers]' passed (0.000 seconds).
+Test Suite 'ManagementTests' passed at 2026-11-04 13:34:16.100.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'TransportTests' started at 2026-11-04 13:34:16.100.
+Test Case '-[VibraRevealTransportTests.TransportTests testBoardCompressedFixtureWhenProvided]' started.
+/Users/fu1fan/Documents/PROJECTS/VibraReveal/03-apps/macos/Tests/VibraRevealTransportTests/TransportTests.swift:70: -[VibraRevealTransportTests.TransportTests testBoardCompressedFixtureWhenProvided] : Test skipped - Board fixture not supplied
+Test Case '-[VibraRevealTransportTests.TransportTests testBoardCompressedFixtureWhenProvided]' skipped (0.000 seconds).
+Test Case '-[VibraRevealTransportTests.TransportTests testCompressedArchiveLosslessAndCorruption]' started.
+Test Case '-[VibraRevealTransportTests.TransportTests testCompressedArchiveLosslessAndCorruption]' passed (0.010 seconds).
+Test Case '-[VibraRevealTransportTests.TransportTests testOfflineRejectsGapsRealtimeReportsThem]' started.
+Test Case '-[VibraRevealTransportTests.TransportTests testOfflineRejectsGapsRealtimeReportsThem]' passed (0.001 seconds).
+Test Case '-[VibraRevealTransportTests.TransportTests testPipelinedRealtimeRejectsResizeAndEndDrops]' started.
+Test Case '-[VibraRevealTransportTests.TransportTests testPipelinedRealtimeRejectsResizeAndEndDrops]' passed (0.000 seconds).
+Test Case '-[VibraRevealTransportTests.TransportTests testPreservesPaddingFractionalRateAndCaptureMetadata]' started.
+Test Case '-[VibraRevealTransportTests.TransportTests testPreservesPaddingFractionalRateAndCaptureMetadata]' passed (0.000 seconds).
+Test Case '-[VibraRevealTransportTests.TransportTests testRejectsCorruptionMissingEndWrongTotalsAndTrailingBytes]' started.
+Test Case '-[VibraRevealTransportTests.TransportTests testRejectsCorruptionMissingEndWrongTotalsAndTrailingBytes]' passed (0.001 seconds).
+Test Case '-[VibraRevealTransportTests.TransportTests testRejectsOversizedFrameBeforeAllocation]' started.
+Test Case '-[VibraRevealTransportTests.TransportTests testRejectsOversizedFrameBeforeAllocation]' passed (0.000 seconds).
+Test Suite 'TransportTests' passed at 2026-11-04 13:34:16.114.
+	 Executed 7 tests, with 1 test skipped and 0 failures (0 unexpected) in 0.013 (0.013) seconds
+Test Suite 'VibraRevealTransportTests.xctest' passed at 2026-11-04 13:34:16.114.
+	 Executed 18 tests, with 1 test skipped and 0 failures (0 unexpected) in 0.073 (0.074) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 13:34:16.114.
+	 Executed 18 tests, with 1 test skipped and 0 failures (0 unexpected) in 0.073 (0.076) seconds
+Test Suite 'Selected tests' started at 2026-11-04 13:34:16.182.
+Test Suite 'VibraRevealStudioCoreTests.xctest' started at 2026-11-04 13:34:16.182.
+Test Suite 'CaptureStopTests' started at 2026-11-04 13:34:16.182.
+Test Case '-[VibraRevealStudioCoreTests.CaptureStopTests testConcurrentStopAndHandshakeHaveOneSender]' started.
+Test Case '-[VibraRevealStudioCoreTests.CaptureStopTests testConcurrentStopAndHandshakeHaveOneSender]' passed (0.001 seconds).
+Test Case '-[VibraRevealStudioCoreTests.CaptureStopTests testStopBeforeHandshakeIsDeliveredExactlyOnce]' started.
+Test Case '-[VibraRevealStudioCoreTests.CaptureStopTests testStopBeforeHandshakeIsDeliveredExactlyOnce]' passed (0.000 seconds).
+Test Suite 'CaptureStopTests' passed at 2026-11-04 13:34:16.183.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'StudioCoreTests' started at 2026-11-04 13:34:16.183.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testCancelDuringFilteringCleansResultAndScratch]' started.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testCancelDuringFilteringCleansResultAndScratch]' passed (0.093 seconds).
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testMoviePNGAndReportExportsAreReadable]' started.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testMoviePNGAndReportExportsAreReadable]' passed (0.505 seconds).
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testPendingSettingsDoNotRelabelGeneratedResults]' started.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testPendingSettingsDoNotRelabelGeneratedResults]' passed (0.000 seconds).
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testRealMetalMultiPointGainIndependenceAndProjectReopen]' started.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testRealMetalMultiPointGainIndependenceAndProjectReopen]' passed (0.209 seconds).
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testRelativePhaseKnownQuadratureAndInsufficientSignal]' started.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testRelativePhaseKnownQuadratureAndInsufficientSignal]' passed (0.000 seconds).
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testSelectedRangeCSVRetainsSourceFrameOrigin]' started.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testSelectedRangeCSVRetainsSourceFrameOrigin]' passed (0.079 seconds).
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testTimelineIntervalClampsCrossedAndOutOfBoundsHandles]' started.
+Test Case '-[VibraRevealStudioCoreTests.StudioCoreTests testTimelineIntervalClampsCrossedAndOutOfBoundsHandles]' passed (0.000 seconds).
+Test Suite 'StudioCoreTests' passed at 2026-11-04 13:34:17.069.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.886 (0.886) seconds
+Test Suite 'VibraRevealStudioCoreTests.xctest' passed at 2026-11-04 13:34:17.069.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.886 (0.887) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 13:34:17.069.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.886 (0.888) seconds
+Test Suite 'Selected tests' started at 2026-11-04 13:34:17.133.
+Test Suite 'VibraRevealBackendTests.xctest' started at 2026-11-04 13:34:17.133.
+Test Suite 'VibraRevealBackendTests.xctest' passed at 2026-11-04 13:34:17.133.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-11-04 13:34:17.133.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds

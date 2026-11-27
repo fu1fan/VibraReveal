@@ -1,0 +1,29 @@
+{
+  "file": "/tmp/vr-usb-studio-20261104/ui-manual-exposure-400.vri",
+  "header": {
+    "width": 1280,
+    "height": 800,
+    "stride": 2560,
+    "bits": 10,
+    "fps": 120.0,
+    "flags": 8
+  },
+  "frames": 4646,
+  "rawPayloadBytes": 9515008000,
+  "storedPayloadBytes": 4630192501,
+  "fileBytes": 4630564341,
+  "payloadSavings": 0.5133800727230077,
+  "codecs": {
+    "1": 4646
+  },
+  "hasEND": true,
+  "sequenceGaps": 0,
+  "firstSequence": 0,
+  "lastSequence": 4645,
+  "measuredFPS": 120.62215583603489,
+  "intervalMs": {
+    "min": 8.159,
+    "max": 8.422,
+    "median": 8.29
+  }
+}

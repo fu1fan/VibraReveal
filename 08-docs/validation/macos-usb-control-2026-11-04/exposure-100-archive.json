@@ -1,0 +1,29 @@
+{
+  "file": "/tmp/vr-usb-studio-20261104/exposure-100.vri",
+  "header": {
+    "width": 1280,
+    "height": 800,
+    "stride": 2560,
+    "bits": 10,
+    "fps": 120.0,
+    "flags": 8
+  },
+  "frames": 120,
+  "rawPayloadBytes": 245760000,
+  "storedPayloadBytes": 102273779,
+  "fileBytes": 102283539,
+  "payloadSavings": 0.5838469278971354,
+  "codecs": {
+    "1": 120
+  },
+  "hasEND": true,
+  "sequenceGaps": 0,
+  "firstSequence": 0,
+  "lastSequence": 119,
+  "measuredFPS": 120.62249315543374,
+  "intervalMs": {
+    "min": 8.188,
+    "max": 8.393,
+    "median": 8.29
+  }
+}

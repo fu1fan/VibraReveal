@@ -1,0 +1,29 @@
+{
+  "file": "/tmp/vr-usb-studio-20261104/ui-final-600.vri",
+  "header": {
+    "width": 1280,
+    "height": 800,
+    "stride": 2560,
+    "bits": 10,
+    "fps": 120.0,
+    "flags": 8
+  },
+  "frames": 600,
+  "rawPayloadBytes": 1228800000,
+  "storedPayloadBytes": 600535557,
+  "fileBytes": 600583717,
+  "payloadSavings": 0.5112829125976562,
+  "codecs": {
+    "1": 600
+  },
+  "hasEND": true,
+  "sequenceGaps": 0,
+  "firstSequence": 0,
+  "lastSequence": 599,
+  "measuredFPS": 120.62196632734103,
+  "intervalMs": {
+    "min": 8.166,
+    "max": 8.415,
+    "median": 8.29
+  }
+}

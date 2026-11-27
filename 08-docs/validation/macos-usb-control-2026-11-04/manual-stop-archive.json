@@ -1,0 +1,29 @@
+{
+  "file": "/tmp/vr-usb-studio-20261104/manual-stop.vri",
+  "header": {
+    "width": 1280,
+    "height": 800,
+    "stride": 2560,
+    "bits": 10,
+    "fps": 120.0,
+    "flags": 8
+  },
+  "frames": 254,
+  "rawPayloadBytes": 520192000,
+  "storedPayloadBytes": 216890112,
+  "fileBytes": 216910592,
+  "payloadSavings": 0.5830575787401575,
+  "codecs": {
+    "1": 254
+  },
+  "hasEND": true,
+  "sequenceGaps": 0,
+  "firstSequence": 0,
+  "lastSequence": 253,
+  "measuredFPS": 120.62668662807884,
+  "intervalMs": {
+    "min": 8.189,
+    "max": 8.392,
+    "median": 8.29
+  }
+}

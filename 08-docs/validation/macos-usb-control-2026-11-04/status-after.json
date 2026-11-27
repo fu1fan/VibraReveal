@@ -1,0 +1,20 @@
+{
+  "bits" : 10,
+  "captureID" : "7506FE0B-588F-487A-94F5-4F4C13D111A3",
+  "exposure" : {
+    "defaultValue" : 800,
+    "maximum" : 906,
+    "minimum" : 4,
+    "step" : 1,
+    "unit" : "sensorLines",
+    "value" : 100
+  },
+  "fpsDenominator" : 10000,
+  "fpsNumerator" : 1200000,
+  "frames" : 254,
+  "height" : 800,
+  "payloadBytes" : 520192000,
+  "session" : "3e53407e-f781-4d60-8da1-1d93f2e44777",
+  "state" : "idle",
+  "width" : 1280
+}

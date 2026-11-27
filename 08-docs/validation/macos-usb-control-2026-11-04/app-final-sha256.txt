@@ -1,0 +1,1 @@
+e4f61a47c9aece3a33192a7a6133e1df2f16e94cb95f9d1262d27b2e398beb9e  /tmp/vr-usb-studio-20261104/VibraReveal Studio.app/Contents/MacOS/VibraRevealStudio
