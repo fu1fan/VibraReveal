@@ -1,0 +1,15 @@
+{
+  "app_sha256": "5aecbd5343198a164bc3796767a039ce42b9f9a4fe805ca70009a8228fc9c04f",
+  "F04": "pass: invalid open retained modified gain25 and dirty",
+  "U01": "pass: successful save continued selected 600-frame open",
+  "U03": "pass: AX labels previous/next match action",
+  "U02": "fail: persistent scrollbar in frozen review app",
+  "F01": "pass operational: explicit derived resampling completed600 ROI128/P1, CSV600rows and project reopen; quantitative validation separate",
+  "F03": {
+    "hardlink": "native Replace confirmed then app rejected protected identity; replay advanced1to2",
+    "source_sha256": "a0f17413b5b1d0508fa999d5f7275ffc2b3366b6807f0bb17d7feebf48c3ae18",
+    "alias_sha256": "a0f17413b5b1d0508fa999d5f7275ffc2b3366b6807f0bb17d7feebf48c3ae18",
+    "same_identity": true,
+    "extension_normalization": "typing protected-source.vri produced separate protected-source.vri.png"
+  }
+}

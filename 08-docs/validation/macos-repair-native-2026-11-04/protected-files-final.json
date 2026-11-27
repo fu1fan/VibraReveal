@@ -1,0 +1,17 @@
+[
+  {
+    "path": "/tmp/vr-usb-studio-20261104/VibraReveal Studio.app/Contents/MacOS/VibraRevealStudio",
+    "sha256": "e4f61a47c9aece3a33192a7a6133e1df2f16e94cb95f9d1262d27b2e398beb9e",
+    "unchanged": true
+  },
+  {
+    "path": "/tmp/vr-usb-studio-20261104/ui-final-600.vri",
+    "sha256": "e395f44bcbdab3ea43c2d18699db0b0f3bca4f2a83d7e00a94600e37756e5f7d",
+    "unchanged": true
+  },
+  {
+    "path": "/tmp/vr-native-20261103-0240/fixtures-final/moving.vri",
+    "sha256": "a0f17413b5b1d0508fa999d5f7275ffc2b3366b6807f0bb17d7feebf48c3ae18",
+    "unchanged": true
+  }
+]

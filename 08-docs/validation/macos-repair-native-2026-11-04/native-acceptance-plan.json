@@ -1,0 +1,105 @@
+{
+  "status": "executed_with_documented_limits",
+  "baseline": "e4f61a47c9aece3a33192a7a6133e1df2f16e94cb95f9d1262d27b2e398beb9e",
+  "cases": [
+    {
+      "id": "F02-exposure-overflow",
+      "action": "USB连接后输入1e20并应用；再输入合法曝光并回读",
+      "expected": "不崩溃、不发送非法值，合法值可用",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F03-source-protection",
+      "action": "在测试副本中尝试PNG/CSV/PDF导出覆盖源及文件别名",
+      "expected": "拒绝受保护目标，源哈希不变且可回放",
+      "status": "passed_observed_scope_first_frozen_review_only",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F04-failed-open",
+      "action": "更改ROI，打开无效VRI并选择不保存，关闭错误",
+      "expected": "原状态保留，dirty不丢失",
+      "status": "passed_observed_scope_first_frozen_review_only",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "U01-save-open",
+      "action": "修改工程后打开另一个文件，选择保存并完成",
+      "expected": "保存成功后继续打开；取消保存保留原状态",
+      "status": "passed_observed_scope_first_frozen_review_only",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F01-real-analysis",
+      "action": "打开旧600帧实机录像，采用明确时基策略，处理128x128 ROI",
+      "expected": "保留原时间戳；生成结果、图表及导出可用",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F05-monitor-only",
+      "action": "连接后不选择任何输出路径，连续观察30秒",
+      "expected": "帧号持续变化、无录像/临时录像落盘",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F05-exposure-monitor",
+      "action": "监看中调整曝光并回读",
+      "expected": "回读正确，画面继续或明确短暂重启后恢复",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F05-live-magnification",
+      "action": "启用放大和对比，改频带/增益/ROI",
+      "expected": "显示算法预热/有效采样率/负载，原始与处理结果身份一致",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F05-record-independent",
+      "action": "监看中开始600帧录像，完成后继续监看；第二次手动停止",
+      "expected": "两次录像可重开且CRC/END/序号通过，显示不冻结",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "F05-monitor-stop",
+      "action": "停止监看、恢复、断开、重新连接",
+      "expected": "状态正确，无幽灵回调/持续资源占用",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "U02-scrollbar",
+      "action": "初始/滚动静置/开关ROI/恢复检查器",
+      "expected": "滚动条按要求隐藏，滚动与键盘可达",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "U03-AX-labels",
+      "action": "检查上一帧/下一帧AX与实际动作",
+      "expected": "名称、Help、动作一致",
+      "status": "passed_observed_scope_final",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "UX-peak-snapshot",
+      "action": "窄峰数据缩窄/扩大图表；播放中打开导出面板",
+      "expected": "保留峰；导出帧身份和内容一致",
+      "status": "automated_only_not_native_verified",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    },
+    {
+      "id": "PERF-release",
+      "action": "同包记录暂停/播放/监看放大时CPU、RSS及窗口缩放",
+      "expected": "仅报告实际测得指标，区分合成与物理输入",
+      "status": "cpu_rss_observed_continuous_resize_not_verified",
+      "evidence": "macos-repair-native-2026-11-04.md defines actual scope; not every planned substep was exercised"
+    }
+  ],
+  "final_binary_sha256": "d8dac8e0f8c1ec957a71b2c9be68bce663b5e867e2e36ce0929dacb608e3a390"
+}

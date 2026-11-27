@@ -1,0 +1,22 @@
+{
+  "scope": "Header and timing inspection only, not payload CRC validation",
+  "path": "/tmp/vr-usb-studio-20261104/ui-final-600.vri",
+  "frames": 600,
+  "first_sequence": 0,
+  "last_sequence": 599,
+  "sequence_gaps": 0,
+  "header_kinds": {
+    "1": 1,
+    "2": 600,
+    "3": 1
+  },
+  "codecs": {
+    "1": 600
+  },
+  "mean_delta_ns": 8290363.939899833,
+  "min_delta_ns": 8166000,
+  "max_delta_ns": 8415000,
+  "mean_fps": 120.62196632734103,
+  "intervals_over_1pct_nominal120": 53,
+  "intervals_over_1pct_mean": 79
+}

@@ -1,0 +1,19 @@
+{
+  "scope": "Process CPU/RSS, includes CUA overhead. Not render FPS, GPU footprint or latency; no old-version F05 comparator.",
+  "raw": {
+    "samples": 101,
+    "wall_seconds": 100.9654049873352,
+    "cpu_seconds": 41.26,
+    "average_cpu_one_core_percent": 40.86548259294907,
+    "rss_min_mib": 166.125,
+    "rss_max_mib": 188.578125
+  },
+  "roi_compare": {
+    "samples": 53,
+    "wall_seconds": 52.46750783920288,
+    "cpu_seconds": 21.54999999999999,
+    "average_cpu_one_core_percent": 41.0730390817194,
+    "rss_min_mib": 168.578125,
+    "rss_max_mib": 183.390625
+  }
+}

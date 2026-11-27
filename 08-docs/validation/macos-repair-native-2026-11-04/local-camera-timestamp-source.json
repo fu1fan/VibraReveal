@@ -1,0 +1,41 @@
+{
+  "scope": "Local kernel source inspection; deployed kernel identity not yet matched",
+  "repository": "02-platform/RK3588-OV9281",
+  "commit": "c1727d50abe69c201090f7b7513edafefd93f86b",
+  "files_clean": true,
+  "findings": [
+    {
+      "path": "kernel/drivers/media/platform/rockchip/cif/capture.c",
+      "lines": [
+        9948,
+        9953
+      ],
+      "observation": "RK3588 buffer timestamp copies readout.fs_timestamp"
+    },
+    {
+      "path": "kernel/drivers/media/platform/rockchip/cif/capture.c",
+      "lines": [
+        11680,
+        11682
+      ],
+      "observation": "Frame start handling samples rkcif_time_get_ns"
+    },
+    {
+      "path": "kernel/drivers/media/platform/rockchip/cif/capture.c",
+      "lines": [
+        7418,
+        7418
+      ],
+      "observation": "Queue timestamp_flags only MONOTONIC, no explicit SOE"
+    },
+    {
+      "path": "kernel/drivers/media/platform/rockchip/cif/dev.h",
+      "lines": [
+        1076,
+        1082
+      ],
+      "observation": "RK3588 rkcif_time_get_ns calls ktime_get_ns"
+    }
+  ],
+  "interpretation": "Software driver frame-start clock stamp; this alone does not establish physical exposure instant or clock accuracy"
+}

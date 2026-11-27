@@ -1,0 +1,121 @@
+Window: "final-monitor-600", App: VibraReveal Studio.
+0 standard window final-monitor-600 – 已保存, URL: file:///private/tmp/vr-repair-acceptance-20261104/fixtures/final-monitor-600.vrproject/, ID: main, Secondary Actions: Raise
+	1 split group
+		2 split group main, SidebarNavigationSplitView
+			3 scroll area
+				4 list Sidebar
+					5 row (selectable) 工程
+					6 row (selectable) final-monitor-600
+已保存
+					7 row (selectable) 素材与分析
+					8 row (selectable, expanded) Description: final-monitor-600.vri, 600 帧 · 已校验, Secondary Actions: Collapse
+						9 disclosure triangle 1
+					10 row (selectable) 当前参数 · 结果可用
+					11 row (selectable) 结果 1, 6.0–10.0 Hz · ×20.0
+					12 row (selectable) 设备
+					13 row (selectable) USB 相机
+			14 splitter (disabled, settable, float) 221.5
+			15 container
+				16 text final-monitor-600.vri 1,280 × 800 · RAW10 · 120.00 fps
+				17 画面
+					18 radio button Description: 原始, Value: 0
+					19 radio button Description: 放大, Value: 0
+					20 radio button Description: 对比, Value: 1
+				21 text 原始采样 放大结果 · 零相位
+				22 unknown 视频区域；使用检查器输入 ROI 坐标或添加测点
+				23 image Description: 添加, ID: plus.circle.fill
+				24 text P1
+				25 unknown 视频区域；使用检查器输入 ROI 坐标或添加测点
+				26 image Description: 添加, ID: plus.circle.fill
+				27 text P1
+				28 button Description: 上一帧, Help: 上一帧 ←
+				29 button Description: 播放, Help: 播放 / 暂停 空格
+				30 button Description: 下一帧, Help: 下一帧 →
+				31 text Help: 按归档标称采样率换算的时间；原始采集时间戳独立保留, Value: 标称 3.550 s 427 / 600
+				32 button Description: 设入点, Help: 将当前帧设为处理入点
+				33 button Description: 设出点, Help: 将当前帧设为处理出点
+				34 pop up button Description: 速度, Value: 0.25×
+				35 unknown Description: 时间线，当前第 426 帧，入点 0，出点 599, Help: 拖动细线定位；拖动蓝色左右边界设置处理区间。使用方向键逐帧。, Secondary Actions: Increment, Decrement
+				36 unknown Description: 调整分析区高度, Help: 拖动调整分析区高度
+				37 text 所选结果
+				38 button P1
+				39 text 派生时间；画面按源帧索引对照 P1 · 派生输入局部相位
+				40 button Description: 进入全屏幕, Help: 放大此图
+				41 text P1 · 输入频谱
+				42 button Description: 进入全屏幕, Help: 放大此图
+				43 text 相位 / rad 点击曲线定位画面 幅度 / rad 选频 6.00–10.00 Hz
+				44 unknown Description: P1 · 派生输入局部相位，相位 / rad，派生时间 / s, Help: 方向键逐样本查看；上/下键移动 10 个样本。使用下方按钮选取。, Details: 0.000 s · -1.3261 rad, Secondary Actions: Increment, Decrement, 定位到当前样本
+				45 unknown Description: P1 · 输入频谱，幅度 / rad，频率 / Hz, Help: 方向键逐样本查看；上/下键移动 10 个样本。使用下方按钮选取。, Details: 0.000 Hz · 0.00085056 rad, Secondary Actions: Increment, Decrement, 选取当前频率
+				46 text 派生时间 / s 频率 / Hz 结果可用 工程已保存
+		47 splitter (disabled, settable, float) 739
+		48 container
+			49 unknown Description: 调整检查器宽度, Help: 拖动调整检查器宽度
+			50 scroll area
+				51 container
+					52 text 相位放大
+					53 image Description: 简介, Help: 离线完整片段零相位滤波。相位代理的单位为 rad，未经标定不能解释为物理位移。, ID: info.circle
+					54 text 相位增益
+					55 link Description: 重置, Help: 恢复默认增益 ×20.0
+					56 显示放大的增益；测点信号仍来自原始输入。 (settable, float) Description: 相位增益, Value: 20
+					57 text field (settable) Description: 增益, Value: 20.0
+					58 text Help: 显示放大的增益；测点信号仍来自原始输入。, Value: × 下限 Hz
+					59 text field (settable) Description: 下限 Hz, Value: 6.00
+					60 text 上限 Hz
+					61 text field (settable) Description: 上限 Hz, Value: 10.00
+					62 text 有效频带 0 < f < 60.00 Hz 处理区域 · px
+					63 checkbox Description: 启用 ROI, Value: 1
+					64 text X
+					65 text field (settable) Description: X, Value: 0
+					66 text Y
+					67 text field (settable) Description: Y, Value: 0
+					68 text 宽
+					69 text field (settable) Description: 宽, Value: 128
+					70 text 高
+					71 text field (settable) Description: 高, Value: 128
+					72 text 拖动画布内的区域 测点 · rad
+					73 button Description: 添加测点, Help: 在原始画面上点击放置测点，最多 32 个
+					74 button Description: 在 ROI 中心新增, Help: 无需点击画布；创建后用下方 X、Y 输入精确位置
+					75 button Description: 选择测点 P1, Help: 选择 P1, ID: largecircle.fill.circle
+					76 text field (settable) Description: 测点名称, Value: P1
+					77 button Description: 删除测点 P1, Help: 删除测点
+					78 text X
+					79 text field (settable) Description: X, Value: 64
+					80 text Y
+					81 text field (settable) Description: Y, Value: 64
+					82 text 采样时间质量 标称 120.000 / 时间戳 120.621 fps · 间隔 8.234–8.347 ms · 抖动上界 0.68% 22 个帧间隔超出标称时基容差
+					83 checkbox Description: 派生分析重采样, Value: 1
+					84 text 线性时间重采样仅用于派生分析，原 RAW 与时间戳不变。V4L2 时间戳不等同曝光时刻认证。 处理区间 · 帧 入点
+					85 text field (settable) Description: 入点, Value: 0
+					86 text 出点
+					87 text field (settable) Description: 出点, Value: 599
+					88 text 帧号从 0 开始，包含入点和出点
+					89 disclosure triangle Description: 高级分析, Value: on
+					90 stepper 金字塔尺度 3, Value: 3, Secondary Actions: Increment, Decrement
+						91 increment arrow button
+						92 decrement arrow button
+					93 text 完整片段 · 零相位 所选结果 6.0–10.0 Hz · ×20.0 600 帧 · 零相位 派生线性时间重采样
+	94 toolbar
+		95 button Description: Hide Sidebar, Secondary Actions: Increment, Decrement, Delete, Cancel
+		96 工作模式
+			97 radio button Description: 离线分析, Value: 1
+			98 radio button Description: 设备采集, Value: 0
+		99 button Description: 打开, Help: 导入录像或打开工程 ⌘O, Secondary Actions: Increment, Decrement, Delete, Cancel, Move previous, Move next, Remove from toolbar
+		100 button Description: 保存, Help: 保存工程 ⌘S, Secondary Actions: Increment, Decrement, Delete, Cancel, Move previous, Move next, Remove from toolbar
+		101 button Description: 生成新结果, Secondary Actions: Increment, Decrement, Delete, Cancel, Move previous, Move next, Remove from toolbar
+		102 menu button 导出, ID: square.and.arrow.up
+		103 button Description: 分析图, Help: 显示或隐藏分析图, Secondary Actions: Increment, Decrement, Delete, Cancel, Move previous, Move next, Remove from toolbar
+		104 button Description: 检查器, Help: 显示或隐藏检查器 ⌘⌥I, Secondary Actions: Increment, Decrement, Delete, Cancel, Move previous, Remove from toolbar
+	105 text final-monitor-600 已保存
+	106 menu button Window sharing
+107 menu bar
+	108 VibraReveal Studio
+	109 File
+	110 Edit
+	111 View
+	112 分析
+	113 外观
+	114 播放
+	115 Window
+	116 Help
+
+The focused UI element is 44 unknown Description: P1 · 派生输入局部相位，相位 / rad，派生时间 / s, Help: 方向键逐样本查看；上/下键移动 10 个样本。使用下方按钮选取。, Details: 0.000 s · -1.3261 rad, Secondary Actions: Increment, Decrement, 定位到当前样本
