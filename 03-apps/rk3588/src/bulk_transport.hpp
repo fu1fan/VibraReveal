@@ -8,9 +8,10 @@
 class BulkTransport {
 public:
     BulkTransport(const std::string& mount, size_t depth, double timeout,
-                  std::function<bool()> cancelled = {});
+                  std::function<bool()> cancelled = {}, bool management = false);
     ~BulkTransport();
     void waitStart();
+    void pollControl();
     void write(const void* data, size_t size);
     void flush();
     void finish();

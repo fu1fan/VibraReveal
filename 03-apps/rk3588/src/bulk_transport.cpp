@@ -110,21 +110,24 @@ struct BulkTransport::Impl {
         submit(s.cb); s.busy=true; ++pending; used=0; current=(current+1)%slots.size();
     }
 };
-BulkTransport::BulkTransport(const std::string& mount,size_t depth,double timeout,std::function<bool()> cancel):impl(new Impl(depth,timeout,std::move(cancel))) {
+BulkTransport::BulkTransport(const std::string& mount,size_t depth,double timeout,std::function<bool()> cancel,bool management):impl(new Impl(depth,timeout,std::move(cancel))) {
     auto& p=*impl;
     p.control=open((mount+"/ep0").c_str(),O_RDWR|O_CLOEXEC); check(p.control>=0,"open ep0");
     std::vector<uint8_t> d; le32(d,FUNCTIONFS_DESCRIPTORS_MAGIC_V2); le32(d,0);
     le32(d,FUNCTIONFS_HAS_FS_DESC|FUNCTIONFS_HAS_HS_DESC|FUNCTIONFS_HAS_SS_DESC);
-    le32(d,3); le32(d,3); le32(d,5);
+    const unsigned interfaces=management?3:1;
+    le32(d,3*interfaces); le32(d,3*interfaces); le32(d,5*interfaces);
     for(unsigned packet:{64u,512u,1024u}) {
-        const uint8_t intf[]={9,USB_DT_INTERFACE,0,0,2,0xff,0x56,2,1};
+        for(uint8_t interface=0;interface<interfaces;++interface) {
+        const uint8_t intf[]={9,USB_DT_INTERFACE,interface,0,2,0xff,0x56,uint8_t(2+interface),1};
         d.insert(d.end(),intf,intf+sizeof(intf));
         for(uint8_t address:{uint8_t(0x81),uint8_t(0x02)}) {
-            const uint8_t ep[]={7,USB_DT_ENDPOINT,address,USB_ENDPOINT_XFER_BULK,uint8_t(packet),uint8_t(packet>>8),0};
+            const uint8_t ep[]={7,USB_DT_ENDPOINT,uint8_t(address+interface*2),USB_ENDPOINT_XFER_BULK,uint8_t(packet),uint8_t(packet>>8),0};
             d.insert(d.end(),ep,ep+sizeof(ep));
             if(packet==1024) { const uint8_t c[]={6,USB_DT_SS_ENDPOINT_COMP,15,0,0,0}; d.insert(d.end(),c,c+sizeof(c)); }
         }
     }
+        }
     for(int i=0;i<4;++i) d[4+i]=uint8_t(d.size()>>(8*i));
     check(::write(p.control,d.data(),d.size())==ssize_t(d.size()),"write USB descriptors");
     std::string name="VibraReveal VRI1"; std::vector<uint8_t> s;
@@ -137,6 +140,7 @@ BulkTransport::BulkTransport(const std::string& mount,size_t depth,double timeou
     std::cerr<<"bulk_ready mount="<<mount<<" requestBytes="<<chunkSize<<" queue="<<depth<<"\n";
 }
 BulkTransport::~BulkTransport()=default;
+void BulkTransport::pollControl() { impl->controlEvents(); }
 void BulkTransport::waitStart() {
     auto until=impl->deadline();
     while(!impl->enabled) {
@@ -164,8 +168,8 @@ void BulkTransport::finish() {
 }
 #else
 struct BulkTransport::Impl {};
-BulkTransport::BulkTransport(const std::string&,size_t,double,std::function<bool()>) { throw std::runtime_error("FunctionFS requires Linux"); }
+BulkTransport::BulkTransport(const std::string&,size_t,double,std::function<bool()>,bool) { throw std::runtime_error("FunctionFS requires Linux"); }
 BulkTransport::~BulkTransport()=default;
-void BulkTransport::waitStart() {} void BulkTransport::write(const void*,size_t) {}
+void BulkTransport::pollControl() {} void BulkTransport::waitStart() {} void BulkTransport::write(const void*,size_t) {}
 void BulkTransport::flush() {} void BulkTransport::finish() {}
 #endif

@@ -1,5 +1,5 @@
 #!/bin/sh
-# One owned FunctionFS session. Management and deployment stay on Wi-Fi.
+# Owned FunctionFS image and optional VRC1 control session. No network dependency.
 set -eu
 G=/sys/kernel/config/usb_gadget/rockchip
 M=/dev/ffs-vri
@@ -31,9 +31,14 @@ mount -t functionfs vri "$M"
 # Configure the actual sensor before opening capture; FPS is then read by vr-stream.
 case " $* " in
   *' --source camera '*)
-    printf '0 0 0 0\n' > /sys/devices/platform/rkcif-mipi-lvds5/compact_test
-    v4l2-ctl -d /dev/v4l-subdev2 --set-subdev-fps pad=0,fps=120
-    v4l2-ctl -d /dev/v4l-subdev2 --set-ctrl=vertical_blanking=110
+    if ! (printf '0 0 0 0\n' > /sys/devices/platform/rkcif-mipi-lvds5/compact_test &&
+          v4l2-ctl -d /dev/v4l-subdev2 --set-subdev-fps pad=0,fps=120 &&
+          v4l2-ctl -d /dev/v4l-subdev2 --set-ctrl=vertical_blanking=110); then
+        case " $* " in
+          *' --managed true '*) echo 'Camera setup unavailable; serving the USB recording library' >&2 ;;
+          *) exit 1 ;;
+        esac
+    fi
     ;;
 esac
 /usr/local/bin/vr-stream --transport bulk --ffs "$M" "$@" &

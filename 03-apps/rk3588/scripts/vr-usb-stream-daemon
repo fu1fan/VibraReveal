@@ -9,7 +9,7 @@ stop() {
 }
 trap stop TERM INT HUP
 while :; do
-    /usr/local/sbin/vr-usb-stream --source camera --mode realtime --frames 0 --timeout 60 --ring-frames 32 --usb-queue 32 &
+    /usr/local/sbin/vr-usb-stream --source camera --managed true --mode realtime --frames 0 --timeout 60 --ring-frames 32 --usb-queue 32 &
     child=$!
     wait "$child" || true
     child=

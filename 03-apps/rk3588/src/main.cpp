@@ -1,6 +1,7 @@
 #include "frame.hpp"
 #include "crc32.hpp"
 #include "bulk_transport.hpp"
+#include "management.hpp"
 #include <vector>
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
@@ -64,9 +65,9 @@ static void transfer(int fd, uint8_t* p, size_t size, bool sending, double timeo
     }
 }
 struct Options {
-    bool realtime=true, adaptive=true;
+    bool realtime=true, adaptive=true, managed=false;
     std::string source="synthetic", device="/dev/video11", sensor="/dev/v4l-subdev2", input, index;
-    std::string bind="127.0.0.1", transport="bulk", ffs="/dev/ffs-vri";
+    std::string bind="127.0.0.1", transport="bulk", ffs="/dev/ffs-vri", storage="/userdata/vibrareveal";
     uint32_t ringFrames=32, usbQueue=32;
     uint32_t port=5910, width=1280, height=800, bits=10, stride=0;
     uint32_t fpsNum=30000, fpsDen=1000;
@@ -80,7 +81,7 @@ static Options parse(int argc,char** argv) {
         "  --bind ADDRESS --port 5910 --frames 300 --width 1280 --height 800 --bits 10\n"
         "  --fps 30 --stride BYTES --input recording.raw [--index timestamps.idx]\n"
         "  --device /dev/video11 --sensor /dev/v4l-subdev2 --adaptive true|false --timeout 15\n"
-        "  --transport bulk|tcp --ffs /dev/ffs-vri --ring-frames 32 --usb-queue 32\n"
+        "  --transport bulk|tcp --ffs /dev/ffs-vri --ring-frames 32 --usb-queue 32 [--storage /userdata/vibrareveal]\n"
         "Single client/session. Camera rate is read from sensor (never guessed).\n"
         "File index: one LE uint64 sequence + uint64 monotonic-ns per frame.\n"
         "frames=0: camera unlimited, file until EOF; synthetic requires finite count.\n";
@@ -98,8 +99,12 @@ static Options parse(int argc,char** argv) {
         if(s.empty() || s.find_first_not_of("0123456789")!=std::string::npos) throw std::runtime_error("Invalid "+k);
         auto n=std::stoull(s); if(n>max) throw std::runtime_error("Out of range "+k); return uint64_t(n);
     };
-    std::string mode="realtime",adaptive="true",fps="30",timeout="15";
+    std::string mode="realtime",adaptive="true",fps="30",timeout="15",managed="false";
     bool explicitAdaptive=args.count("--adaptive");
+    stringValue("--managed",managed);
+    if(managed!="true"&&managed!="false")throw std::runtime_error("Invalid managed flag");
+    o.managed=managed=="true";
+    stringValue("--storage",o.storage);
     stringValue("--mode",mode); stringValue("--adaptive",adaptive);
     stringValue("--source",o.source); stringValue("--device",o.device); stringValue("--sensor",o.sensor);
     stringValue("--input",o.input); stringValue("--index",o.index); stringValue("--bind",o.bind);
@@ -393,9 +398,9 @@ static void serveTCP(Options o) {
 
 // Real-time capture and USB transmission are independent. The ring is bounded;
 // an overrun is an explicit failed session, never an overwritten source frame.
-static void serveBulk(Options o) {
-    BulkTransport usb(o.ffs,o.usbQueue,o.timeout);
+static void captureBulk(Options o,BulkTransport& usb,DeviceControl* control=nullptr) {
     usb.waitStart();
+    if(control)o.frames=control->beginCapture();
     Source source(o);
     if(uint64_t(o.stride)*o.height*o.ringFrames>256ull*1024*1024)
         throw std::runtime_error("Capture ring exceeds 256 MiB limit");
@@ -411,7 +416,7 @@ static void serveBulk(Options o) {
     if(o.realtime) producer=std::thread([&] {
         try {
             auto due=Clock::now(); std::optional<uint64_t> previous;
-            while(!stop) {
+            while(!stop && !(control && control->stopRequested())) {
                 if(!source.camera) {
                     std::unique_lock<std::mutex> lock(mutex);
                     changed.wait_until(lock,due,[&] { return bool(stop); });
@@ -447,15 +452,31 @@ static void serveBulk(Options o) {
             usb.write(h.data(),h.size()); usb.write(frame->data.data(),frame->data.size());
             if(o.realtime) usb.flush(); // terminate a partial USB request without delaying this frame
             ++sent; bytes+=frame->data.size();
+            if(control)control->progress(sent,bytes);
         }
         join();
+        if(control)control->draining();
         info.sequence=sent; info.timestamp=bytes;
         auto end=header(o,info,3,0); usb.write(end.data(),end.size()); usb.finish();
+
     } catch(...) { join(); throw; }
     double seconds=std::chrono::duration<double>(Clock::now()-started).count();
     std::cerr<<"{\"transport\":\"bulk\",\"sent\":"<<sent<<",\"payloadBytes\":"<<bytes
         <<",\"queueDropped\":0,\"ringHighWater\":"<<highWater<<",\"ringCapacity\":"<<o.ringFrames
         <<",\"sourceFPS\":"<<source.fps<<",\"seconds\":"<<seconds<<",\"payloadMBps\":"<<bytes/seconds/1e6<<"}\n";
+}
+
+static void serveBulk(Options o) {
+    if(!o.managed){BulkTransport usb(o.ffs,o.usbQueue,o.timeout);captureBulk(o,usb);return;}
+    if(o.source!="camera")throw std::runtime_error("Managed mode requires camera");
+    DeviceControl* controlPtr=nullptr;
+    BulkTransport usb(o.ffs,o.usbQueue,o.timeout,[&]{return controlPtr && controlPtr->failed();},true);
+    DeviceControl control(o.ffs,o.sensor,o.width,o.height,o.bits,o.storage);controlPtr=&control;
+    while(true) {
+        usb.pollControl();
+        if(control.armed()){captureBulk(o,usb,&control);control.completed();}
+        else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
 }
 
 int main(int argc,char** argv) {
