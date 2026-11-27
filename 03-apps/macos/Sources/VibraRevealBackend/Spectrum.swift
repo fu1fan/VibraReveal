@@ -15,6 +15,16 @@ public struct SpectrumResult: Codable {
     public let amplitude: [Double]
     public let powerSpectralDensity: [Double]
     public let peakFrequencyHz: Double?
+
+    /// Strongest non-DC input bin inside the requested band, in Hz.
+    public func peakFrequency(in band: ClosedRange<Double>) -> Double? {
+        var strongest: Double = 1e-12
+        var frequency: Double?
+        for (hz, value) in zip(frequencyHz, amplitude) where hz > 0 && band.contains(hz) && value > strongest {
+            strongest = value; frequency = hz
+        }
+        return frequency
+    }
 }
 
 /// One-sided, mean-detrended, periodic-Hann spectrum. Amplitudes use coherent-gain

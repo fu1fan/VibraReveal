@@ -39,11 +39,13 @@ public struct InputFrame {
     public let format: PixelFormat
     public let sequence: UInt64
     public let timestamp: Double
+    /// Exact capture clock retained for lossless archival; Double is for analysis only.
+    public let captureTimestampNS: UInt64?
     public init(data: Data, width: Int, height: Int, bytesPerRow: Int,
-                format: PixelFormat, sequence: UInt64, timestamp: Double) {
+                format: PixelFormat, sequence: UInt64, timestamp: Double, captureTimestampNS: UInt64? = nil) {
         self.data = data; self.width = width; self.height = height
         self.bytesPerRow = bytesPerRow; self.format = format
-        self.sequence = sequence; self.timestamp = timestamp
+        self.sequence = sequence; self.timestamp = timestamp; self.captureTimestampNS = captureTimestampNS
     }
     func validate(maxBytes: Int) throws {
         guard width > 0, height > 0, width <= 65535, height <= 65535,

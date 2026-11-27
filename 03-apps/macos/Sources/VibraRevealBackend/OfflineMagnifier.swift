@@ -77,6 +77,7 @@ public struct OfflineReport: Codable {
     public let paddingFramesPerEnd: Int
     public let processingSeconds: Double
     public let spectra: PhaseSpectra?
+    public let measurements: [PhaseMeasurement]
 }
 
 /// Complete-clip processing: phase extraction -> temporal filtering -> reconstruction.
@@ -98,9 +99,18 @@ public final class OfflineMagnifier {
     /// The caller owns outputs already emitted if emit throws. Scratch is cleaned on all exits.
     public func process(scratchDirectory: URL = FileManager.default.temporaryDirectory,
                         spectrumProbe: SpectrumProbe? = nil,
+                        measurementPoints: [MeasurementPoint] = [],
+                        maxScratchBytes: UInt64 = 16 * 1024 * 1024 * 1024,
+                        cancelled: () -> Bool = { false },
+                        progress: (String, Double) -> Void = { _, _ in },
                         readNext: () throws -> InputFrame?,
                         emit: (OutputFrame) throws -> Void) throws -> OfflineReport {
         let started = ProcessInfo.processInfo.systemUptime
+        func checkpoint() throws { if cancelled() { throw CancellationError() } }
+        try checkpoint()
+        guard measurementPoints.count <= 32, Set(measurementPoints.map(\.id)).count == measurementPoints.count else {
+            throw BackendError.invalid("最多支持 32 个不同测点")
+        }
         let directory = scratchDirectory.appendingPathComponent("vibrareveal-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory); metal.reset() }
@@ -117,17 +127,40 @@ public final class OfflineMagnifier {
             }
             probeIndex = sizes.prefix(probe.level).reduce(0,+) + probe.y * probeWidth + probe.x
         }
+        var pointIndices: [Int] = []
+        for point in measurementPoints {
+            guard point.level >= 0, point.level < sizes.count, point.x >= roi.x, point.y >= roi.y,
+                  point.x < roi.x + roi.width, point.y < roi.y + roi.height else {
+                throw BackendError.invalid("测点必须位于处理 ROI 内，且尺度有效")
+            }
+            var width = roi.width, height = roi.height, x = point.x - roi.x, y = point.y - roi.y
+            for _ in 0..<point.level { width = max(1,width/2); height = max(1,height/2); x /= 2; y /= 2 }
+            guard x < width, y < height else { throw BackendError.invalid("测点落在金字塔舍弃的边界像素，请向内移动") }
+            pointIndices.append(sizes.prefix(point.level).reduce(0,+) + y*width+x)
+        }
+        var pointInputs = measurementPoints.map { _ in [Double]() }
+        var pointFiltered = measurementPoints.map { _ in [Double]() }
         let raw = try DiskRecords(url: directory.appendingPathComponent("raw"), recordBytes: first.data.count)
         let phase = try DiskRecords(url: directory.appendingPathComponent("phase"), recordBytes: phaseCount * 4)
         let filtered = try DiskRecords(url: directory.appendingPathComponent("filtered"), recordBytes: phaseCount * 4)
         var metadata: [(sequence: UInt64, timestamp: Double)] = []
         var inputSignal: [Double] = [], filteredSignal: [Double] = []
         func store(_ frame: InputFrame, phases: [[Float]]) throws {
+            try checkpoint()
+            let needed = UInt64(metadata.count + 1) * UInt64(first.data.count + phaseCount * 12)
+            guard needed <= maxScratchBytes else { throw BackendError.resource("离线临时缓存超过磁盘预算") }
+            if metadata.count % 64 == 0 {
+                let attrs = try FileManager.default.attributesOfFileSystem(forPath: directory.path)
+                let free = (attrs[.systemFreeSize] as? NSNumber)?.uint64Value ?? 0
+                guard free > UInt64(first.data.count + phaseCount * 12) * 64 else { throw BackendError.resource("离线缓存磁盘空间不足") }
+                progress("分解", Double(metadata.count))
+            }
             let flattened = phases.flatMap { $0 }
             try raw.write(frame.data, at: metadata.count)
             try phase.writeFloats(flattened, at: metadata.count)
             metadata.append((frame.sequence, frame.timestamp))
             if let probeIndex { inputSignal.append(Double(flattened[probeIndex])) }
+            for i in pointIndices.indices { pointInputs[i].append(Double(flattened[pointIndices[i]])) }
         }
         try store(first, phases: firstPhases)
         while let frame = try readNext() {
@@ -162,8 +195,11 @@ public final class OfflineMagnifier {
             return try phase.floats(source)
         }
         let extendedCount = count + 2 * padding
+        let required = UInt64(count) * UInt64(first.data.count + phaseCount * 8) + UInt64(extendedCount) * UInt64(phaseCount * 4)
+        guard required <= maxScratchBytes else { throw BackendError.resource("零相位边界延拓缓存超过磁盘预算") }
         var filter = PhaseIIR(coefficients: configuration.coefficients(), endpoint: try extended(0))
         for i in 0..<extendedCount {
+            try checkpoint(); if i % 32 == 0 { progress("正向滤波",Double(i)/Double(extendedCount)) }
             let value = filter.apply(try extended(i))
             if configuration.resolvedFilter == .causal { try filtered.writeFloats(value, at: i) }
             else { try forward.writeFloats(value, at: i) }
@@ -171,14 +207,17 @@ public final class OfflineMagnifier {
         if configuration.resolvedFilter == .zeroPhase {
             filter = PhaseIIR(coefficients: configuration.coefficients(), endpoint: try forward.floats(extendedCount-1))
             for i in stride(from: extendedCount-1, through: 0, by: -1) {
+                try checkpoint(); if i % 32 == 0 { progress("反向零相位",1-Double(i)/Double(extendedCount)) }
                 let value = filter.apply(try forward.floats(i))
                 if i >= padding && i < padding + count { try filtered.writeFloats(value, at: i-padding) }
             }
         }
         metal.reset()
         for i in 0..<count {
+            try checkpoint(); progress("重建",Double(i)/Double(count))
             let flat = try filtered.floats(i)
             if let probeIndex { filteredSignal.append(Double(flat[probeIndex])) }
+            for j in pointIndices.indices { pointFiltered[j].append(Double(flat[pointIndices[j]])) }
             var offset = 0
             let levels = sizes.map { size -> [Float] in
                 defer { offset += size }
@@ -196,10 +235,18 @@ public final class OfflineMagnifier {
                 input: SpectrumAnalyzer.analyze(samples: inputSignal, fps: configuration.fps),
                 filtered: SpectrumAnalyzer.analyze(samples: filteredSignal, fps: configuration.fps))
         }
+        try checkpoint()
+        var measurements: [PhaseMeasurement] = []
+        for i in measurementPoints.indices {
+            measurements.append(try PhaseMeasurement(point:measurementPoints[i],sampleRate:configuration.fps,unit:"rad",
+                input:pointInputs[i],filtered:pointFiltered[i],
+                spectrum:SpectrumAnalyzer.analyze(samples:pointInputs[i],fps:configuration.fps),
+                filteredSpectrum:SpectrumAnalyzer.analyze(samples:pointFiltered[i],fps:configuration.fps)))
+        }
         return OfflineReport(frameCount: count, sampleRate: configuration.fps,
             lowHz: configuration.lowHz, highHz: configuration.highHz, amplification: configuration.amplification,
             sourceWidth: first.width, sourceHeight: first.height, roi: roi,
             firstSequence: first.sequence, firstTimestamp: first.timestamp, temporalFilter: configuration.resolvedFilter,
-            paddingFramesPerEnd: padding, processingSeconds: ProcessInfo.processInfo.systemUptime-started, spectra: spectra)
+            paddingFramesPerEnd: padding, processingSeconds: ProcessInfo.processInfo.systemUptime-started, spectra: spectra, measurements: measurements)
     }
 }
