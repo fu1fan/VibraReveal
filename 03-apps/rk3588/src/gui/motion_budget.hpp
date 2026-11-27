@@ -49,7 +49,8 @@ inline MotionEstimate estimateMotionLoad(const MotionConfig &c, uint32_t sourceW
     if (!c.realtime) {
         if (frames>uint64_t(INT64_MAX)) throw MotionError("LOAD_OVERFLOW", "Clip exceeds estimate range");
         if (frames<3) throw MotionError("SHORT_CLIP", "Offline magnification needs at least three frames");
-        const uint64_t padding=uint64_t(std::min(double(frames-1),std::ceil(3*c.fps/c.low)));
+        // Shortest admissible interval is 80% of nominal; resampling can increase FPS.
+        const uint64_t padding=uint64_t(std::min(double(frames-1),std::ceil(3*c.fps/(.8*c.low))));
         const uint64_t phaseBytes=4*samples;
         // Raw + metadata + extracted phases + padded forward + filtered phases.
         e.scratchBytes=loadAdd(loadMultiply(frames,loadAdd(rawBytes+16,3*phaseBytes)),

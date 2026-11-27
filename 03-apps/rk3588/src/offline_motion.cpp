@@ -90,6 +90,10 @@ public:
         return result;
     }
 };
+void interpolate(std::vector<float>& left,const std::vector<float>& right,double fraction) {
+    for (size_t j=0;j<left.size();++j)
+        left[j]=float(left[j]+fraction*(right[j]-left[j]));
+}
 }
 OfflineReport processOffline(const MotionConfig& config,const std::string& shader,
     const OfflineOptions& options,const std::function<bool(Frame&)>& readNext,
@@ -101,38 +105,87 @@ OfflineReport processOffline(const MotionConfig& config,const std::string& shade
     const auto start=std::chrono::steady_clock::now();
     ScratchDirectory scratch(options.scratchDirectory);
     ScratchBudget budget{options.maxScratchBytes};
+    auto checkpoint=[&](const char* stage,uint64_t done,uint64_t total) {
+        if(options.cancelled && options.cancelled()) throw MotionError("CANCELLED","离线分析已取消");
+        if(options.progress) options.progress(stage,done,total);
+    };
+    checkpoint("preflight",0,0);
     Frame frame;
     if(!readNext(frame)) throw MotionError("EMPTY_CLIP","Offline clip is empty");
-    VulkanMotion gpu(config,shader);
-    const size_t phaseBytes=gpu.phaseCount()*sizeof(float);
-    Records raw(scratch.path+"/raw",frame.data.size(),budget),phase(scratch.path+"/phase",phaseBytes,budget),
-        forward(scratch.path+"/forward",phaseBytes,budget),filtered(scratch.path+"/filtered",phaseBytes,budget),
+    Records raw(scratch.path+"/raw",frame.data.size(),budget),
         metadata(scratch.path+"/metadata",2*sizeof(uint64_t),budget);
     const auto width=frame.width,height=frame.height,stride=frame.stride,bits=frame.bits;
     const size_t rawBytes=frame.data.size();
     uint64_t count=0,lastSequence=0,lastTimestamp=0;
+    const uint64_t firstTimestamp=frame.timestamp;
+    double maxJitter=0;
     do {
+        checkpoint("preflight",count,0);
         if(frame.width!=width || frame.height!=height || frame.stride!=stride || frame.bits!=bits || frame.data.size()!=rawBytes)
             throw MotionError("FORMAT_CHANGED","Offline clip geometry/format changed");
         if(count && (lastSequence==UINT64_MAX || frame.sequence!=lastSequence+1))
             throw MotionError("FRAME_DROPPED","Offline clip must have consecutive frames");
-        if(count && (frame.timestamp<=lastTimestamp || std::abs(double(frame.timestamp-lastTimestamp)*config.fps/1e9-1)>0.01))
-            throw MotionError("TIMESTAMP_GAP","Offline clip requires uniform capture time (1% tolerance)");
-        const auto phases=gpu.extractPhases(frame);
-        raw.write(count,frame.data.data()); phase.write(count,phases.data());
+        if(count) {
+            if(frame.timestamp<=lastTimestamp)
+                throw MotionError("TIMESTAMP_GAP","Offline timestamps must increase at frame "+std::to_string(frame.sequence));
+            const double deviation=std::abs(double(frame.timestamp-lastTimestamp)*config.fps/1e9-1);
+            if(deviation>(options.allowResampling ? .20 : .01))
+                throw MotionError("TIMESTAMP_GAP","Offline timestamp discontinuity at frame "+std::to_string(frame.sequence));
+            maxJitter=std::max(maxJitter,deviation);
+        }
+        raw.write(count,frame.data.data());
         const uint64_t identity[2]={frame.sequence,frame.timestamp}; metadata.write(count,identity);
         lastSequence=frame.sequence; lastTimestamp=frame.timestamp; ++count;
     } while(readNext(frame));
     const bool zeroPhase=options.filter==OfflineFilter::ZeroPhase;
     if(zeroPhase && count<3) throw MotionError("SHORT_CLIP","Zero-phase filtering requires at least 3 frames");
-    const uint64_t padding=zeroPhase?uint64_t(std::min(double(count-1),std::ceil(3*(config.fps/config.low)))):0;
+    const double effectiveFps=count>1 ? double(count-1)*1e9/double(lastTimestamp-firstTimestamp) : config.fps;
+    const bool resample=maxJitter>.01;
+    auto timeConfig=config;
+    if(resample) timeConfig.fps=effectiveFps;
+    timeConfig.validate();
+    const uint64_t padding=zeroPhase?uint64_t(std::min(double(count-1),std::ceil(3*(timeConfig.fps/timeConfig.low)))):0;
     if(padding>(UINT64_MAX-count)/2) throw MotionError("SCRATCH_LIMIT","Extended frame count overflow");
     const uint64_t extendedCount=count+2*padding;
     // Admit full filtering storage before starting the forward pass. The metadata
     // file has already bounded count; Records checks signed filesystem offsets too.
-    const uint64_t filterRecords=count+(zeroPhase?extendedCount:0);
+    VulkanMotion gpu(config,shader);
+    const size_t phaseBytes=gpu.phaseCount()*sizeof(float);
+    Records phase(scratch.path+"/phase",phaseBytes,budget),forward(scratch.path+"/forward",phaseBytes,budget),
+        filtered(scratch.path+"/filtered",phaseBytes,budget);
+    const uint64_t filterRecords=2*count+(zeroPhase?extendedCount:0);
     if(phaseBytes && filterRecords>(budget.limit-budget.used)/phaseBytes)
         throw MotionError("SCRATCH_LIMIT","Insufficient scratch budget for whole-clip temporal filtering");
+    frame.width=width; frame.height=height; frame.stride=stride; frame.bits=bits; frame.data.resize(rawBytes);
+    auto loadFrame=[&](uint64_t i) {
+        uint64_t identity[2]; metadata.read(i,identity);
+        frame.sequence=identity[0]; frame.timestamp=identity[1];
+        raw.read(i,frame.data.data());
+    };
+    const double span=double(lastTimestamp-firstTimestamp);
+    // Interpolate the spatial phase samples onto a uniform time grid that
+    // includes both measured endpoints; hold at most two source phase vectors.
+    std::vector<float> previous;
+    double prevTime=0;
+    uint64_t gridIndex=0;
+    for(uint64_t i=0;i<count;++i) {
+        checkpoint("extract",i,count);
+        loadFrame(i);
+        auto current=gpu.extractPhases(frame);
+        if(!resample || i==0) {
+            phase.write(gridIndex++,current.data());
+        } else {
+            const double t=double(frame.timestamp-firstTimestamp);
+            while(gridIndex<count) {
+                const double target=span*(double(gridIndex)/double(count-1));
+                if(target>t) break;
+                auto sample=previous;
+                interpolate(sample,current,(target-prevTime)/(t-prevTime));
+                phase.write(gridIndex++,sample.data());
+            }
+        }
+        if(resample) { previous=std::move(current); prevTime=double(frame.timestamp-firstTimestamp); }
+    }
     const auto first=phase.floats(0),last=phase.floats(count-1);
     auto extended=[&](uint64_t i) {
         if(i<padding) {
@@ -149,25 +202,32 @@ OfflineReport processOffline(const MotionConfig& config,const std::string& shade
         return phase.floats(source);
     };
     {
-        PhaseIIR filter(config.coefficients(),extended(0));
+        PhaseIIR filter(timeConfig.coefficients(),extended(0));
         for(uint64_t i=0;i<extendedCount;++i) {
+            checkpoint("forward",i,extendedCount);
             const auto value=filter.apply(extended(i));
             (zeroPhase?forward:filtered).write(i,value.data());
         }
     }
     if(zeroPhase) {
-        PhaseIIR filter(config.coefficients(),forward.floats(extendedCount-1));
+        PhaseIIR filter(timeConfig.coefficients(),forward.floats(extendedCount-1));
         for(uint64_t i=extendedCount;i-->0;) {
+            checkpoint("backward",extendedCount-1-i,extendedCount);
             const auto value=filter.apply(forward.floats(i));
             if(i>=padding && i-padding<count) filtered.write(i-padding,value.data());
         }
     }
-    frame.width=width; frame.height=height; frame.stride=stride; frame.bits=bits; frame.data.resize(rawBytes);
     for(uint64_t i=0;i<count;++i) {
-        raw.read(i,frame.data.data()); uint64_t identity[2]; metadata.read(i,identity);
-        frame.sequence=identity[0]; frame.timestamp=identity[1];
-        const auto pixels=gpu.reconstruct(frame,filtered.floats(i)); emit(frame,pixels);
+        checkpoint("reconstruct",i,count);
+        loadFrame(i);
+        const double grid=resample ? double(frame.timestamp-firstTimestamp)/span*double(count-1) : double(i);
+        const uint64_t left=std::min(count-1,uint64_t(grid));
+        auto values=filtered.floats(left);
+        if(left<count-1 && grid>double(left)) interpolate(values,filtered.floats(left+1),grid-double(left));
+        const auto pixels=gpu.reconstruct(frame,values); emit(frame,pixels);
     }
-    return {count,padding,budget.used,std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()};
+    checkpoint("reconstruct",count,count);
+    return {count,padding,budget.used,std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count(),
+            resample,100*maxJitter,effectiveFps};
 }
 }

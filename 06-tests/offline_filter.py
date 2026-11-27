@@ -3,6 +3,7 @@
  prepare DIR: generate padded 16-bit VRI1 fixture and independent NumPy outputs.
  check DIR VRV: validate Vulkan against NumPy and zero-phase interior response.
  compare DIR VRV VRM: additionally compare native macOS Metal CLI output.
+ prepare-jitter DIR / check-jitter DIR VRV: exercise irregular sampling against NumPy.
 """
 import json
 from pathlib import Path
@@ -59,28 +60,45 @@ def recurrence(values):
     return np.array(result)
 
 
-def prepare(directory):
+def timestamps(count, jitter):
+    samples = np.arange(count, dtype=float)
+    if jitter:
+        samples[1:-1:2] += .14
+    return np.rint(samples * 1e9 / 120).astype(np.uint64)
+
+
+def interpolate_series(values, source, targets):
+    return np.column_stack([np.interp(targets, source, column) for column in values.T]).astype('float32')
+
+
+def prepare(directory, jitter=False):
     directory.mkdir(parents=True,exist_ok=True)
     count,w,h,stride=480,21,17,46
+    times=timestamps(count,jitter)
+    uniform=np.linspace(times[0],times[-1],count)
     y,x=np.mgrid[:h,:w];stack=[]
     def header(kind,seq,ts,size=0,crc=0):
         return struct.pack('<4sHHIIIIIIQQIIQIIII',b'VRI1',1,kind,2,size,w,h,stride,16,seq,ts,120,1,0,crc,w,h,0)
     with (directory/'moving.vri').open('wb') as f:
         f.write(header(1,0,0))
         for n in range(count):
-            shift=.02*np.sin(2*np.pi*10*n/120)
+            shift=(.16 if jitter else .02)*np.sin(2*np.pi*10*times[n]/1e9)
             a=((.5+.3*np.sin((x+shift)*.5)*np.cos(y*.23))*65535).astype('<u2')
             padded=np.full((h,stride//2),65535,dtype='<u2');padded[:,:w]=a;data=padded.tobytes()
-            f.write(header(2,n,round(n*1e9/120),len(data),zlib.crc32(data)));f.write(data)
+            f.write(header(2,n,times[n],len(data),zlib.crc32(data)));f.write(data)
             stack.append(a.astype('float64')/65535)
         f.write(header(3,count,count*h*stride))
     stack=np.array(stack); np.save(directory/'input.npy',stack)
     phases=np.array([spatial(a)[2] for a in stack])
+    if jitter:
+        phases=interpolate_series(phases,times,uniform)
     padding=min(count-1,int(np.ceil(3*120/5)))
     extended=np.concatenate([2*phases[:1]-phases[padding:0:-1],phases,2*phases[-1:]-phases[-2:-padding-2:-1]])
     filtered=recurrence(recurrence(extended)[::-1])[::-1][padding:padding+count]
     causal=recurrence(phases)
     for name,phase_stack in [('zero-phase',filtered),('causal',causal)]:
+        if jitter:
+            phase_stack=interpolate_series(phase_stack,uniform,times)
         outputs=[]
         for original,flat in zip(stack,phase_stack):
             bands,rs,_,small=spatial(original);amplified=[];offset=0
@@ -93,12 +111,13 @@ def prepare(directory):
     print('Prepared 480-frame 16-bit padded fixture; padding=',padding)
 
 
-def read_vrv(path):
+def read_vrv(path,jitter=False):
     frames=[]
+    times=timestamps(480,jitter)
     with Path(path).open('rb') as f:
         for n in range(480):
             header=f.read(40);magic,w,h,size,seq,ts,num,den=struct.unpack('<4sIIIQQII',header)
-            assert (magic,w,h,size,seq,ts,num,den)==(b'VRV1',21,17,21*17*4,n,round(n*1e9/120),120,1)
+            assert (magic,w,h,size,seq,ts,num,den)==(b'VRV1',21,17,21*17*4,n,times[n],120,1)
             frames.append(np.frombuffer(f.read(size),'<f4').reshape(h,w))
         assert not f.read(1)
     return np.array(frames)
@@ -117,10 +136,13 @@ def read_vrm(path):
 
 if __name__=='__main__':
     mode=sys.argv[1];directory=Path(sys.argv[2])
-    if mode=='prepare':prepare(directory)
+    if mode in ('prepare','prepare-jitter'):prepare(directory,mode=='prepare-jitter')
     else:
-        actual=read_vrv(sys.argv[3]);expected=np.load(directory/'zero-phase.npy')
+        actual=read_vrv(sys.argv[3],mode=='check-jitter');expected=np.load(directory/'zero-phase.npy')
         error=float(np.max(np.abs(actual-expected)));assert error<2e-4,error
+        if mode=='check-jitter':
+            print('PASS: irregular timestamp identities and independent NumPy maximum error=',error)
+            sys.exit(0)
         original=np.load(directory/'input.npy');n=np.arange(120,360)
         added=actual[120:360,5,7]-original[120:360,5,7]
         sine=np.dot(added,np.sin(2*np.pi*10*n/120));cosine=np.dot(added,np.cos(2*np.pi*10*n/120))

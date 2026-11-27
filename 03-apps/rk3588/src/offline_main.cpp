@@ -15,6 +15,9 @@ int main(int argc,char** argv) {
         if(filter!="auto" && filter!="zero-phase" && filter!="causal") throw vr::MotionError("INVALID_CONFIG","Filter must be auto, causal or zero-phase");
         vr::OfflineOptions options;
         options.filter=filter=="causal"?vr::OfflineFilter::Causal:vr::OfflineFilter::ZeroPhase;
+        const auto timing=args.text("--timing","resample");
+        if(timing!="resample" && timing!="strict") throw vr::MotionError("INVALID_CONFIG","Timing must be resample or strict");
+        options.allowResampling=timing=="resample";
         options.scratchDirectory=args.text("--scratch-dir","/tmp");
         double budget=args.number("--max-scratch-bytes",double(options.maxScratchBytes));
         if(budget<1 || budget>9007199254740991.0 || budget!=std::floor(budget)) throw vr::MotionError("INVALID_CONFIG","Invalid scratch byte budget");
@@ -22,7 +25,7 @@ int main(int argc,char** argv) {
         args.finish(); c.validate();
         if(c.x>reader.width || c.y>reader.height || c.width>reader.width-c.x || c.height>reader.height-c.y)
             throw vr::MotionError("INVALID_CONFIG","ROI outside source");
-        vr::AtomicFile out(output);
+        vr::AtomicFile out(output,true);
         const auto report=vr::processOffline(c,shader,options,[&](Frame& f) { return reader.read(f); },
             [&](const Frame& f,const std::vector<float>& pixels) {
             std::vector<uint8_t> bytes(40+pixels.size()*4); std::memcpy(bytes.data(),"VRV1",4);
@@ -36,6 +39,8 @@ int main(int argc,char** argv) {
         std::cerr<<"{\"event\":\"complete\",\"mode\":\"offline\",\"filter\":\""<<(options.filter==vr::OfflineFilter::ZeroPhase?"zero-phase":"causal")
             <<"\",\"frames\":"<<report.frames<<",\"padding_frames_per_end\":"<<report.paddingFramesPerEnd
             <<",\"scratch_bytes\":"<<report.scratchBytes<<",\"processing_seconds\":"<<report.processingSeconds
+            <<",\"resampled\":"<<(report.resampled?"true":"false")<<",\"max_interval_deviation_pct\":"<<report.maxJitterPercent
+            <<",\"measured_fps\":"<<report.effectiveFps
             <<",\"synthetic_timestamps\":"<<((reader.flags&2)?"true":"false")<<"}\n";
     } catch(const vr::MotionError& e) { std::cerr<<e.code<<": "<<e.what()<<'\n'; return 2; }
       catch(const std::exception& e) { std::cerr<<"RUNTIME_ERROR: "<<e.what()<<'\n'; return 1; }

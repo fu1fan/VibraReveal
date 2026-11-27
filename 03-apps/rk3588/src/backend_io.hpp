@@ -7,12 +7,21 @@
 #include <cctype>
 #include <cerrno>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <filesystem>
 #include <fcntl.h>
 #include <unistd.h>
 
 namespace vr {
+struct TimingRange { uint64_t start=0,count=0; };
+struct TimingInspection {
+    uint64_t start=0, frames=0, validIntervals=0;
+    double effectiveFps=0, maxJitterPercent=0, validPercent=0;
+    uint64_t firstAnomalyIndex=UINT64_MAX, firstAnomalySequence=0;
+    uint64_t firstBreakIndex=UINT64_MAX, firstBreakSequence=0;
+    TimingRange beforeBreak,afterBreak,longest;
+};
 inline uint64_t getLE(const uint8_t* p,unsigned n) { uint64_t v=0; for(unsigned i=0;i<n;++i) v|=uint64_t(p[i])<<(8*i); return v; }
 inline void putLE(uint8_t* p,uint64_t v,unsigned n) { for(unsigned i=0;i<n;++i) p[i]=uint8_t(v>>(8*i)); }
 // VRI1 raw archives and independently compressed archive frames. Streaming
@@ -22,6 +31,7 @@ class ArchiveReader {
     std::array<uint8_t,80> hello{};
     uint64_t count=0,total=0,lastSequence=0,lastTime=0;
     bool ended=false;
+    uint64_t skippedBreak=UINT64_MAX;
     std::vector<uint8_t> encoded,scratch;
     std::vector<uint64_t> anchors{80}; // one offset per 256 frames; replay-only cache
     uint64_t firstSequence=0;
@@ -62,6 +72,9 @@ class ArchiveReader {
         if(frameCRC(f.data.data(),raw)!=getLE(h.data()+64,4)) throw MotionError("CRC_ERROR","Archive CRC mismatch");
     }
 public:
+    using VerifiedRecord = std::function<void(const std::array<uint8_t,80>&,const uint8_t*,size_t)>;
+    const std::array<uint8_t,80>& helloHeader() const { return hello; }
+    bool ioFailed() const { return file.bad(); }
     uint32_t width=0,height=0,stride=0,bits=0,fpsNum=0,fpsDen=0,flags=0;
     explicit ArchiveReader(const std::string& path):file(path,std::ios::binary) {
         if(!file) throw MotionError("INPUT_ERROR","Cannot open archive");
@@ -89,7 +102,69 @@ public:
             throw MotionError("ARCHIVE_END","Invalid archive END totals/length");
         file.clear(); file.seekg(position); return frames;
     }
-    bool read(Frame& f) {
+    TimingInspection inspectTiming(uint64_t start,uint64_t requested,const std::function<bool()>& cancel={}) {
+        const uint64_t frames=frameCount();
+        if(start>=frames || !requested) throw MotionError("INPUT_ERROR","录像预检区间为空");
+        TimingInspection report;
+        report.start=start; report.frames=std::min(requested,frames-start);
+        const auto saved=file.tellg();
+        struct Restore {
+            std::ifstream& in; std::streampos offset;
+            ~Restore() { in.clear(); in.seekg(offset); }
+        } restore{file,saved};
+        file.seekg(80);
+        TimingRange run{start,0};
+        auto finishRun=[&] {
+            if(run.count>report.longest.count) report.longest=run;
+            if(run.start==report.firstBreakIndex) report.afterBreak=run;
+        };
+        uint64_t prevTime=0,prevSeq=0;
+        long double elapsed=0;
+        for(uint64_t i=0;i<frames;++i) {
+            if(cancel && cancel()) throw MotionError("CANCELLED","已取消时间戳预检");
+            auto h=header();
+            const auto size=frameSize(h), pos=uint64_t(file.tellg());
+            if(pos>fileSize-80 || size>fileSize-80-pos)
+                throw MotionError("ARCHIVE_TRUNCATED","录像预检遇到截断的帧");
+            file.seekg(std::streamoff(size),std::ios::cur);
+            if(i<start || i-start>=report.frames) continue;
+            const auto seq=getLE(h.data()+32,8),ts=getLE(h.data()+40,8);
+            if(run.count) {
+                const double interval=ts>=prevTime ? double(ts-prevTime) : -double(prevTime-ts);
+                const double deviation=std::abs(interval*fps()/1e9-1);
+                const bool broken=prevSeq==UINT64_MAX || seq!=prevSeq+1 || ts<=prevTime || deviation>.2;
+                report.maxJitterPercent=std::max(report.maxJitterPercent,100*deviation);
+                if((broken || deviation>.01) && report.firstAnomalyIndex==UINT64_MAX) {
+                    report.firstAnomalyIndex=i; report.firstAnomalySequence=seq;
+                }
+                if(broken) {
+                    finishRun();
+                    if(report.firstBreakIndex==UINT64_MAX) {
+                        report.firstBreakIndex=i; report.firstBreakSequence=seq; report.beforeBreak=run;
+                    }
+                    run={i,0};
+                } else { ++report.validIntervals; elapsed+=ts-prevTime; }
+            }
+            ++run.count; prevSeq=seq; prevTime=ts;
+        }
+        if(uint64_t(file.tellg())!=fileSize-80) throw MotionError("ARCHIVE_END","帧数与录像结束位置不符");
+        finishRun();
+        if(report.frames>1) report.validPercent=100.*report.validIntervals/(report.frames-1);
+        if(elapsed>0) report.effectiveFps=double(report.validIntervals*1.e9L/elapsed);
+        return report;
+    }
+    uint64_t firstSkippedBreakIndex() const { return skippedBreak; }
+    bool read(Frame& f, const VerifiedRecord& verified = {}) {
+        return readRecord(f,true,verified);
+    }
+    bool readSelected(Frame& f,uint64_t start,uint64_t length) {
+        // The incoming transition belongs to the selected interval only when
+        // both frames lie inside it. Structural, payload and END checks always run.
+        if(!length) throw MotionError("INPUT_ERROR","No selected frames");
+        return readRecord(f,count>start && count-start<length,{});
+    }
+private:
+    bool readRecord(Frame& f,bool requireContinuity,const VerifiedRecord& verified) {
         if(ended) return false;
         auto h=header(); metadata(h); auto p=h.data();
         auto kind=getLE(p+6,2),size=getLE(p+12,4),seq=getLE(p+32,8),ts=getLE(p+40,8);
@@ -99,13 +174,21 @@ public:
             ended=true; return false;
         }
         frameSize(h);
-        if(count && (lastSequence==UINT64_MAX || seq!=lastSequence+1)) throw MotionError("FRAME_DROPPED","Archive sequence gap");
-        if(count && (ts<=lastTime || std::abs(double(ts-lastTime)*fps()/1e9-1)>0.2)) throw MotionError("TIMESTAMP_GAP","Archive sampling gap");
-        payload(h,f); ++count; total+=f.data.size(); lastSequence=seq; lastTime=ts; return true;
+        if(count) {
+            const bool gap=lastSequence==UINT64_MAX || seq!=lastSequence+1;
+            const bool timing=ts<=lastTime || std::abs(double(ts-lastTime)*fps()/1e9-1)>.2;
+            if(requireContinuity && gap) throw MotionError("FRAME_DROPPED","Archive sequence gap at frame "+std::to_string(count));
+            if(requireContinuity && timing) throw MotionError("TIMESTAMP_GAP","Archive sampling gap at frame "+std::to_string(count));
+            if((gap || timing) && skippedBreak==UINT64_MAX) skippedBreak=count;
+        }
+        payload(h,f);
+        if(verified) verified(h,getLE(p+76,4)?encoded.data():f.data.data(),size);
+        ++count; total+=f.data.size(); lastSequence=seq; lastTime=ts; return true;
     }
     // Independent replay cursor: seek by frame index, never assume fixed payload
     // length. Headers are scanned lazily and cached sparsely; selected data gets CRC.
-    void readAt(uint64_t index,Frame& f) {
+public:
+    void readAt(uint64_t index,Frame& f,bool allowSequenceGaps=false) {
         const auto saved=file.tellg(); const auto frames=frameCount();
         if(index>=frames) throw MotionError("INPUT_ERROR","Replay index past END");
         if(!haveFirst) { file.clear(); file.seekg(80); auto h=header(); frameSize(h); firstSequence=getLE(h.data()+32,8); haveFirst=true; }
@@ -113,7 +196,8 @@ public:
         file.clear(); file.seekg(anchors[block]);
         for(uint64_t i=block*256;i<=index;++i) {
             const auto offset=uint64_t(file.tellg()); auto h=header(); const auto size=frameSize(h);
-            if(offset>fileSize-160 || size>fileSize-160-offset || firstSequence>UINT64_MAX-i || getLE(h.data()+32,8)!=firstSequence+i)
+            if(offset>fileSize-160 || size>fileSize-160-offset || (!allowSequenceGaps &&
+                    (firstSequence>UINT64_MAX-i || getLE(h.data()+32,8)!=firstSequence+i)))
                 throw MotionError("ARCHIVE_FORMAT","Replay offset/sequence invalid");
             if(i%256==0 && i/256==anchors.size()) anchors.push_back(offset);
             if(i==index) { payload(h,f); break; }
@@ -125,13 +209,14 @@ public:
 class AtomicFile {
     std::string target,partial;
     int fd=-1;
+    bool discardFailed;
 public:
-    explicit AtomicFile(const std::string& path):target(path),partial(path+".partial") {
+    explicit AtomicFile(const std::string& path,bool discardOnFailure=false):target(path),partial(path+".partial"),discardFailed(discardOnFailure) {
         if(path.empty() || std::filesystem::exists(path)) throw MotionError("OUTPUT_ERROR","Output exists or path is empty");
         fd=::open(partial.c_str(),O_CREAT|O_EXCL|O_WRONLY|O_CLOEXEC,0644);
         if(fd<0) throw MotionError("OUTPUT_ERROR","Cannot create partial output");
     }
-    ~AtomicFile() { if(fd>=0) ::close(fd); }
+    ~AtomicFile() { if(fd>=0) { ::close(fd); if(discardFailed) ::unlink(partial.c_str()); } }
     void write(const void* data,size_t size) {
         auto p=static_cast<const uint8_t*>(data);
         while(size) { auto n=::write(fd,p,size); if(n<0 && errno==EINTR) continue;
