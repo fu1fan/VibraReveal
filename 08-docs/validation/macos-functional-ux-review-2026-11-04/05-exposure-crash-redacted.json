@@ -1,0 +1,82 @@
+{
+  "captureTime": "2026-11-04 15:54:42.1959 +0800",
+  "exception": {
+    "codes": "0x0000000000000001, 0x00000001004859f8",
+    "rawCodes": [
+      1,
+      4299708920
+    ],
+    "type": "EXC_BREAKPOINT",
+    "signal": "SIGTRAP"
+  },
+  "termination": {
+    "flags": 0,
+    "code": 5,
+    "namespace": "SIGNAL",
+    "indicator": "Trace/BPT trap: 5",
+    "byProc": "exc handler",
+    "byPid": 77725
+  },
+  "frames": [
+    {
+      "imageOffset": 104952,
+      "sourceFile": "/<compiler-generated>",
+      "symbol": "Swift runtime failure: Double value cannot be converted to Int because the result would be greater than Int.max",
+      "imageIndex": 0,
+      "symbolLocation": 0,
+      "inline": true
+    },
+    {
+      "imageOffset": 104952,
+      "sourceLine": 81,
+      "sourceFile": "CaptureModel.swift",
+      "symbol": "CaptureModel.applyExposure()",
+      "imageIndex": 0,
+      "symbolLocation": 1468
+    },
+    {
+      "imageOffset": 165600,
+      "sourceLine": 49,
+      "sourceFile": "CaptureWorkspace.swift",
+      "symbol": "closure #1 in closure #2 in closure #2 in closure #1 in CaptureWorkspace.body.getter",
+      "imageIndex": 0,
+      "symbolLocation": 92
+    },
+    {
+      "imageOffset": 16783776,
+      "symbol": "<deduplicated_symbol>",
+      "symbolLocation": 32,
+      "imageIndex": 4
+    },
+    {
+      "imageOffset": 21587268,
+      "symbol": "specialized static MainActor.assumeIsolated<A>(_:file:line:)",
+      "symbolLocation": 140,
+      "imageIndex": 4
+    },
+    {
+      "imageOffset": 21283572,
+      "symbol": "ButtonAction.callAsFunction()",
+      "symbolLocation": 436,
+      "imageIndex": 4
+    },
+    {
+      "imageOffset": 7229864,
+      "symbol": "implicit closure #2 in implicit closure #1 in AccessibilityButtonModifier.init(_:)",
+      "symbolLocation": 40,
+      "imageIndex": 4
+    },
+    {
+      "imageOffset": 1367168,
+      "symbol": "<deduplicated_symbol>",
+      "symbolLocation": 32,
+      "imageIndex": 4
+    },
+    {
+      "imageOffset": 1355436,
+      "symbol": "thunk for @escaping @callee_guaranteed () -> (@out AccessibilityActionResult)",
+      "symbolLocation": 28,
+      "imageIndex": 4
+    }
+  ]
+}

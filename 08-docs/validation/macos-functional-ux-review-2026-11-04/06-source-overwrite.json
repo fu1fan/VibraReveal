@@ -1,0 +1,9 @@
+{
+  "test_copy": "/tmp/vr-ux-review-20261104/export-source-copy.vri",
+  "original_bytes": 315544,
+  "original_sha256": "a0f17413b5b1d0508fa999d5f7275ffc2b3366b6807f0bb17d7feebf48c3ae18",
+  "after_bytes": 1404,
+  "after_sha256": "6e1326833e545454221d04e794c97e64a9bbb982cff6343429a5f2f802ab9a25",
+  "after_signature_hex": "89504e470d0a1a0a",
+  "png_signature": true
+}
