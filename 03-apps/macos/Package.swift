@@ -14,7 +14,8 @@ let package = Package(
         .library(name: "VibraRevealBackend", targets: ["VibraRevealBackend"]),
         .executable(name: "vibrareveal", targets: ["vibrareveal"]),
         .library(name: "VibraRevealTransport", targets: ["VibraRevealTransport"]),
-        .executable(name: "vr-receive", targets: ["vr-receive"])
+        .executable(name: "vr-receive", targets: ["vr-receive"]),
+        .executable(name: "VibraRevealStudio", targets: ["VibraRevealStudio"])
     ],
     dependencies: [.package(path: "../raw-codec")],
     targets: [
@@ -24,7 +25,10 @@ let package = Package(
         .target(name: "VibraRevealTransport", dependencies: ["VibraRevealBackend", "CVRBulk", .product(name: "CVRRawCodec", package: "raw-codec")], exclude: syncCopies("Sources/VibraRevealTransport")),
         .executableTarget(name: "vr-receive", dependencies: ["VibraRevealTransport"], exclude: syncCopies("Sources/vr-receive")),
         .executableTarget(name: "vibrareveal", dependencies: ["VibraRevealBackend", "VibraRevealTransport"], exclude: syncCopies("Sources/vibrareveal")),
+        .target(name: "VibraRevealStudioCore", dependencies: ["VibraRevealBackend", "VibraRevealTransport"]),
+        .executableTarget(name: "VibraRevealStudio", dependencies: ["VibraRevealStudioCore", "VibraRevealBackend", "VibraRevealTransport"]),
         .testTarget(name: "VibraRevealTransportTests", dependencies: ["VibraRevealTransport", .product(name: "CVRRawCodec", package: "raw-codec")], exclude: syncCopies("Tests/VibraRevealTransportTests")),
+        .testTarget(name: "VibraRevealStudioCoreTests", dependencies: ["VibraRevealStudioCore"]),
         .testTarget(name: "VibraRevealBackendTests", dependencies: ["VibraRevealBackend"], exclude: syncCopies("Tests/VibraRevealBackendTests"))
     ],
     cxxLanguageStandard: .cxx17

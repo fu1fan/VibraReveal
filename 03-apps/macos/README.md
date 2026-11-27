@@ -233,3 +233,7 @@ RTT/2 表示校准时的不确定度，不能作为两次校准之间非线性�
 ### 板端压缩录像兼容
 
 `FrameReader` / `vr-receive --archive` / `vibrareveal ... --archive` 支持板端 Bitshuffle + LZ4 无损 `.vri`，逐帧解压后校验完整原始 CRC，统计未压缩字节数。旧录像及 USB 原始视频不变。构建依赖仓库内相邻的 `03-apps/raw-codec`，无需安装额外压缩动态库。
+
+## 原生工作区
+
+SwiftUI / MetalKit 桌面应用、构建方式和明确的未完成范围见 [STUDIO.md](STUDIO.md)。已有 CLI 保留，原始输入的 `record` 现在进入 Bitshuffle + LZ4 压缩归档流程。
