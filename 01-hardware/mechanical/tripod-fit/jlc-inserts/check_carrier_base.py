@@ -26,7 +26,7 @@ def analyze(name, ordinate, supports_xy, load_cases):
             pts, cells = cq.Face.makeFromWires(wire).tessellate(.05)
             largest = max(cells, key=lambda t: (pts[t[1]]-pts[t[0]]).cross(pts[t[2]]-pts[t[0]]).Length)
             holes.append(np.mean([[pts[i].x, getattr(pts[i], ordinate)] for i in largest], axis=0))
-    
+
     for max_area in (2., 1.):
         data = triangle.triangulate(dict(vertices=vertices, segments=segments, holes=holes),
                                     f"pq25a{max_area}")
